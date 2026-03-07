@@ -1,0 +1,19 @@
+{
+	"routes": [
+		{
+			"method": "POST",
+			"url": "/webhooks/payment/",
+			"owner": "controller_webhook"
+		},
+		{
+			"method": "POST",
+			"url": "/webhook/",
+			"owner": "controller_webhook"
+		},
+		{
+			"method": "GET",
+			"url": "/health/",
+			"owner": "controller_webhook"
+		}
+	]
+}

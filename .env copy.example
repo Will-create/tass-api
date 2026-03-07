@@ -1,0 +1,27 @@
+# Tass Environment Variables
+# Copy to .env and fill in values
+
+# DeepInfra
+DEEPINFRA_API_KEY=your_deepinfra_api_key_here
+
+# Zapwize
+ZAPWIZE_API_TOKEN=your_zapwize_api_token_here
+ZAPWIZE_WEBHOOK_SECRET=your_webhook_hmac_secret_here
+
+# Redis
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+REDIS_PASSWORD=
+
+# PostgreSQL
+POSTGRES_HOST=127.0.0.1
+POSTGRES_PORT=5432
+POSTGRES_DB=tass
+POSTGRES_USER=tass
+POSTGRES_PASSWORD=your_postgres_password_here
+
+# LinkiCash
+LINKI_CASH_API_KEY=your_linkicash_api_key_here
+
+# App
+NODE_ENV=production

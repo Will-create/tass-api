@@ -1,0 +1,78 @@
+name                    : Tass WhatsApp AI
+author                  : Tass Team
+version                 : 1.0.0
+
+# Server
+port                    : 3000
+ip                      : 0.0.0.0
+debug                   : true
+allow-gzip              : true
+allow-cors              : false
+
+# Security
+allow-websocket         : false
+secret                  : CHANGE_ME_IN_PRODUCTION
+
+# Body size limits (for media uploads)
+default-request-length  : 50mb
+
+# Timeouts
+default-response-timeout : 30000
+
+# Custom config (read via CONF)
+deepinfra_api_key       :
+deepinfra_base_url      : https://api.deepinfra.com/v1/openai
+deepinfra_model         : meta-llama/Meta-Llama-3.3-70B-Instruct
+deepinfra_vision_model  : openbmb/MiniCPM-V-2_6
+deepinfra_asr_model     : openai/whisper-large-v3
+deepinfra_tts_model     : hexgrad/Kokoro-82M
+deepinfra_image_model   : black-forest-labs/FLUX-1-schnell
+
+zapwize_api_token       :
+zapwize_api_url         : https://api.zapwize.com/v1
+zapwize_webhook_secret  :
+
+redis_host              : muald.com
+redis_port              : 6379
+redis_password          : 5nJaPtfQiJZ7H7D
+
+postgres_host           : zapwize.com
+postgres_port           : 5432
+postgres_db             : tass
+postgres_user           : total
+postgres_password       : platform
+
+ligdicash_api_key       :
+ligdicash_auth_token    :
+ligdicash_platform      : test
+ligdicash_callback_url  :
+ligdicash_return_url    :
+ligdicash_cancel_url    :
+ligdicash_store_name    : Tass
+ligdicash_store_website :
+
+# Rate limits
+free_daily_messages     : 20
+free_daily_voice_sec    : 120
+free_daily_images       : 2
+pro_daily_messages      : 500
+pro_daily_voice_sec     : 3600
+pro_daily_images        : 20
+
+# Subscription prices (XOF)
+pro_monthly_price       : 3000
+pro_yearly_price        : 30000
+
+# Memory
+conversation_window     : 20
+max_function_iterations : 6
+redis_ttl_seconds       : 86400
+
+# Safety
+rate_limit_window_ms    : 60000
+rate_limit_max_req      : 30
+
+# News
+news_refresh_interval   : 1800000
+ligdicash_apikey      : 1EB4KVDIULI2ELGD0
+ligdicash_apisecret   : eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpZF9hcHAiOiIxNTIxMSIsImlkX2Fib25uZSI6NjM0MjYsImRhdGVjcmVhdGlvbl9hcHAiOiIyMDI0LTA0LTE2IDIxOjE2OjEzIn0.PU2zN9WWCloMhIjrQKybJyFq_fpAThtdWlwIBltElu0

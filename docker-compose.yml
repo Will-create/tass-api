@@ -1,0 +1,44 @@
+version: '3.9'
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: tass_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - tass_redis_data:/data
+    command: redis-server --appendonly yes
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: tass_postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: tass
+      POSTGRES_USER: tass
+      POSTGRES_PASSWORD: tass_dev_password
+    volumes:
+      - tass_postgres_data:/var/lib/postgresql/data
+
+  app:
+    build: .
+    container_name: tass_app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - redis
+      - postgres
+    environment:
+      REDIS_HOST: redis
+      POSTGRES_HOST: postgres
+    env_file:
+      - .env
+
+volumes:
+  tass_redis_data:
+  tass_postgres_data:
