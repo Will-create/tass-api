@@ -127,6 +127,23 @@ module.exports = [
     {
         type: 'function',
         function: {
+            name: 'getCommunityJoinLink',
+            description: 'Get a join link for the TASS community membership form. Use when user asks to join the community, visibility opportunities, catalog listing, or business recommendations.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    campaignType: {
+                        type: 'string',
+                        enum: ['join_invite', 'winner_invite', 'general'],
+                        description: 'Community campaign source'
+                    }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
             name: 'generatePaymentLink',
             description: 'Generate a payment link for upgrading to Tass Pro. Use when user says UPGRADE, asks about subscription, or wants to pay.',
             parameters: {

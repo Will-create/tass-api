@@ -11,6 +11,11 @@ TassRateLimiter.prototype.init = function() {
     memory = MODULE('memory');
 };
 
+TassRateLimiter.prototype._memory = function() {
+    if (!memory) memory = MODULE('memory');
+    return memory;
+};
+
 TassRateLimiter.prototype._getLimits = function(plan) {
     if (plan === 'pro') {
         return {
@@ -34,10 +39,15 @@ TassRateLimiter.prototype._getLimits = function(plan) {
 */
 TassRateLimiter.prototype.check = function(phone, plan, field, callback) {
     var self = this;
+    var mem = self._memory();
     var limits = self._getLimits(plan || 'free');
     var limit  = limits[field || 'messages'];
 
-    memory.getUsage(phone, function(err, usage) {
+    if (!mem || typeof mem.getUsage !== 'function') {
+        return callback(null, { allowed: true });
+    }
+
+    mem.getUsage(phone, function(err, usage) {
         if (err) {
             // On Redis failure, degrade gracefully — allow through
             return callback(null, { allowed: true });
@@ -73,7 +83,11 @@ TassRateLimiter.prototype.check = function(phone, plan, field, callback) {
 };
 
 TassRateLimiter.prototype.increment = function(phone, field, amount, callback) {
-    memory.incrementUsage(phone, field || 'messages', amount || 1, callback);
+    var mem = this._memory();
+    if (!mem || typeof mem.incrementUsage !== 'function') {
+        return callback && callback(null);
+    }
+    mem.incrementUsage(phone, field || 'messages', amount || 1, callback);
 };
 
 // ─── Response messages ────────────────────────────────────────────────────────

@@ -84,6 +84,9 @@ TassFunctionOrchestrator.prototype.execute = function(toolName, args, context, c
         case 'generatePaymentLink':
             return self._generatePaymentLink(args || {}, context, done);
 
+        case 'getCommunityJoinLink':
+            return self._getCommunityJoinLink(args || {}, context, done);
+
         case 'summarizeConversation':
             return self._summarizeConversation(args || {}, context, done);
 
@@ -318,9 +321,42 @@ TassFunctionOrchestrator.prototype._generatePaymentLink = function(args, ctx, ca
 
     sub.generatePaymentLink(ctx.phone, 'pro', period, function(err, linkData) {
         if (err) return callback(null, 'Payment link generation failed');
-        var msg = sub.getUpgradeMessage(linkData.url, ctx.lang);
+        var msg = sub.getUpgradeMessage((linkData && (linkData.shortUrl || linkData.url)) || '', ctx.lang);
         ctx._paymentLinkGenerated = true;
         callback(null, msg);
+    });
+};
+
+TassFunctionOrchestrator.prototype._getCommunityJoinLink = function(args, ctx, callback) {
+    var community = MODULE('community');
+    var campaignType = args.campaignType || 'join_invite';
+    var lang = ctx.lang || 'fr';
+
+    if (!community || typeof community.getJoinLink !== 'function') {
+        return callback(null, lang === 'en'
+            ? 'Community join link is unavailable right now.'
+            : 'Le lien d\'inscription à la communauté est indisponible pour le moment.');
+    }
+
+    community.logInvite(ctx.phone, campaignType, function() {});
+    community.getJoinLink(ctx.phone, campaignType, function(err, linkData) {
+        if (err || !linkData || !linkData.url) {
+            return callback(null, lang === 'en'
+                ? 'Community join link is unavailable right now.'
+                : 'Le lien d\'inscription à la communauté est indisponible pour le moment.');
+        }
+        if (lang === 'en') {
+            return callback(null,
+                '🤝 *Join the TASS Community*\n\n' +
+                '10k members share trusted recommendations for services and products.\n' +
+                'You can also gain free visibility for your business.\n\n' +
+                'Join here: ' + linkData.url);
+        }
+        callback(null,
+            '🤝 *Rejoins la Communauté TASS*\n\n' +
+            '10k membres partagent des recommandations utiles sur les services et produits.\n' +
+            'Tu peux aussi obtenir de la visibilité gratuite pour ton activité.\n\n' +
+            'Inscription: ' + linkData.url);
     });
 };
 

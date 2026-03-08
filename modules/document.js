@@ -5,6 +5,12 @@
 
 var https = require('https');
 var http  = require('http');
+var fs = require('fs');
+var os = require('os');
+var path = require('path');
+var execFile = require('child_process').execFile;
+var pdfParse = require('pdf-parse');
+var JSZip = require('jszip');
 
 function TassDocumentProcessor() {}
 
@@ -22,55 +28,109 @@ TassDocumentProcessor.prototype._downloadBuffer = function(url, callback) {
     }).on('error', callback);
 };
 
-// Simple PDF text extractor using raw buffer parsing
-// Extracts text streams from PDF without heavy libraries
-TassDocumentProcessor.prototype._extractPdfText = function(buffer) {
-    var str = buffer.toString('latin1');
-    var texts = [];
-    var re = /BT[\s\S]*?ET/g;
-    var match;
-
-    while ((match = re.exec(str)) !== null) {
-        var block = match[0];
-        // Extract Tj and TJ operands
-        var textRe = /\(([^)]*)\)\s*Tj|\[([^\]]*)\]\s*TJ/g;
-        var tm;
-        while ((tm = textRe.exec(block)) !== null) {
-            var t = tm[1] || tm[2] || '';
-            t = t.replace(/\\n/g, '\n').replace(/\\r/g, '').trim();
-            if (t.length > 1) texts.push(t);
-        }
-    }
-
-    var extracted = texts.join(' ').replace(/\s+/g, ' ').trim();
-    // If extraction is too sparse, return raw string subset
-    if (extracted.length < 50) {
-        extracted = str.replace(/[^\x20-\x7E\n]/g, ' ').replace(/\s+/g, ' ').substring(0, 5000);
-    }
-    return extracted;
+TassDocumentProcessor.prototype._extractPdfText = function(buffer, callback) {
+    pdfParse(buffer).then(function(data) {
+        var text = (data && data.text ? data.text : '').replace(/\s+/g, ' ').trim();
+        callback(null, text);
+    }).catch(function(err) {
+        callback(err);
+    });
 };
 
-// Very basic DOCX text extraction (DOCX is a zip with word/document.xml inside)
 TassDocumentProcessor.prototype._extractDocxText = function(buffer, callback) {
-    try {
-        // Try to find the XML content directly in the buffer
-        var str  = buffer.toString('utf-8', 0, buffer.length);
-        var xmlStart = str.indexOf('<?xml');
-        var xmlEnd   = str.lastIndexOf('</w:document>');
+    JSZip.loadAsync(buffer).then(function(zip) {
+        var file = zip.file('word/document.xml');
+        if (!file) return callback(new Error('DOCX document.xml not found'));
+        return file.async('string').then(function(xml) {
+            // Keep paragraph/run text boundaries readable.
+            var text = xml
+                .replace(/<\/w:p>/g, '\n')
+                .replace(/<w:tab\/>/g, '\t')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            callback(null, text);
+        });
+    }).catch(function(err) {
+        callback(err);
+    });
+};
 
-        if (xmlStart !== -1 && xmlEnd !== -1) {
-            var xml = str.substring(xmlStart, xmlEnd + 13);
-            // Strip XML tags
-            var text = xml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-            return callback(null, text.substring(0, 20000));
-        }
-
-        // Fallback: extract readable ASCII
-        var ascii = buffer.toString('utf-8').replace(/[^\x20-\x7E\n]/g, ' ').replace(/\s+/g, ' ');
-        callback(null, ascii.substring(0, 10000));
-    } catch(e) {
-        callback(e);
+TassDocumentProcessor.prototype._detectKind = function(buffer, ext) {
+    var fileExt = (ext || '').toLowerCase();
+    if (fileExt) {
+        if (fileExt === 'pdf') return 'pdf';
+        if (fileExt === 'docx') return 'docx';
+        if (fileExt === 'txt') return 'txt';
+        if (fileExt === 'png' || fileExt === 'jpg' || fileExt === 'jpeg' || fileExt === 'webp' || fileExt === 'gif') return 'image';
     }
+
+    if (buffer && buffer.length > 4) {
+        // PDF signature: %PDF
+        if (buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46) return 'pdf';
+        // ZIP signature: PK..
+        if (buffer[0] === 0x50 && buffer[1] === 0x4B) return 'zip';
+        // PNG signature
+        if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4E && buffer[3] === 0x47) return 'image';
+        // JPG signature
+        if (buffer[0] === 0xFF && buffer[1] === 0xD8) return 'image';
+    }
+    return 'unknown';
+};
+
+TassDocumentProcessor.prototype._extractByKind = function(buffer, kind, callback) {
+    var self = this;
+    if (kind === 'txt') {
+        return callback(null, buffer.toString('utf-8').substring(0, 20000));
+    }
+    if (kind === 'pdf') {
+        return self._extractPdfText(buffer, function(pdfErr, text) {
+            if (pdfErr) return callback(pdfErr);
+            callback(null, (text || '').substring(0, 20000));
+        });
+    }
+    if (kind === 'docx' || kind === 'zip') {
+        return self._extractDocxText(buffer, function(docxErr, text2) {
+            if (docxErr) return callback(docxErr);
+            callback(null, (text2 || '').substring(0, 20000));
+        });
+    }
+    callback(null, buffer.toString('utf-8').replace(/[^\x20-\x7E\n]/g, ' ').substring(0, 10000));
+};
+
+TassDocumentProcessor.prototype._ocrFromImageBuffer = function(imageBuffer, lang, callback) {
+    var ai = MODULE('deepinfra');
+    var prompt = lang === 'en'
+        ? 'Extract all readable text from this image exactly. Keep original language.'
+        : 'Extrais tout le texte lisible de cette image avec précision. Garde la langue originale.';
+    ai.vision(imageBuffer.toString('base64'), 'image/png', prompt, null, function(err, text) {
+        if (err) return callback(err);
+        callback(null, (text || '').trim());
+    });
+};
+
+TassDocumentProcessor.prototype._pdfFirstPageToImageBuffer = function(pdfBuffer, callback) {
+    var stamp = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    var base = path.join(os.tmpdir(), 'tass_doc_' + stamp);
+    var pdfFile = base + '.pdf';
+    var pngFile = base + '.png';
+
+    fs.writeFile(pdfFile, pdfBuffer, function(err) {
+        if (err) return callback(err);
+
+        execFile('pdftoppm', ['-f', '1', '-singlefile', '-png', pdfFile, base], { timeout: 30000 }, function(cmdErr) {
+            if (cmdErr) {
+                try { fs.unlinkSync(pdfFile); } catch (e1) {}
+                return callback(cmdErr);
+            }
+            fs.readFile(pngFile, function(readErr, imageBuffer) {
+                try { fs.unlinkSync(pdfFile); } catch (e2) {}
+                try { fs.unlinkSync(pngFile); } catch (e3) {}
+                if (readErr) return callback(readErr);
+                callback(null, imageBuffer);
+            });
+        });
+    });
 };
 
 TassDocumentProcessor.prototype.extract = function(mediaUrl, ext, callback) {
@@ -81,23 +141,9 @@ TassDocumentProcessor.prototype.extract = function(mediaUrl, ext, callback) {
     self._downloadBuffer(mediaUrl, function(err, buffer) {
         if (err) return callback(err);
 
-        var fileExt = (ext || '').toLowerCase();
+        var kind = self._detectKind(buffer, ext);
 
-        if (fileExt === 'txt') {
-            return callback(null, buffer.toString('utf-8').substring(0, 20000));
-        }
-
-        if (fileExt === 'pdf') {
-            var text = self._extractPdfText(buffer);
-            return callback(null, text.substring(0, 20000));
-        }
-
-        if (fileExt === 'docx' || fileExt === 'doc') {
-            return self._extractDocxText(buffer, callback);
-        }
-
-        // Unknown — try UTF-8 decode
-        callback(null, buffer.toString('utf-8').replace(/[^\x20-\x7E\n]/g, ' ').substring(0, 10000));
+        self._extractByKind(buffer, kind, callback);
     });
 };
 
@@ -106,8 +152,38 @@ TassDocumentProcessor.prototype.summarize = function(mediaUrl, ext, userInstruct
     var self = this;
     var ai   = MODULE('deepinfra');
 
-    self.extract(mediaUrl, ext, function(err, text) {
+    self._downloadBuffer(mediaUrl, function(err, buffer) {
         if (err) return callback(err);
+        var kind = self._detectKind(buffer, ext);
+
+        self._extractByKind(buffer, kind, function(extractErr, text) {
+            if (extractErr) text = '';
+
+            var needsOcr = !text || text.trim().length < 80;
+            if (!needsOcr) return finalizeSummary(text);
+
+            if (kind === 'image') {
+                return self._ocrFromImageBuffer(buffer, lang, function(ocrErr, ocrText) {
+                    if (!ocrErr && ocrText && ocrText.length > 10) return finalizeSummary(ocrText);
+                    finalizeSummary(text || '');
+                });
+            }
+
+            if (kind === 'pdf') {
+                return self._pdfFirstPageToImageBuffer(buffer, function(convErr, imageBuffer) {
+                    if (convErr || !imageBuffer) return finalizeSummary(text || '');
+                    self._ocrFromImageBuffer(imageBuffer, lang, function(ocrErr2, ocrText2) {
+                        if (!ocrErr2 && ocrText2 && ocrText2.length > 10) return finalizeSummary(ocrText2);
+                        finalizeSummary(text || '');
+                    });
+                });
+            }
+
+            finalizeSummary(text || '');
+        });
+    });
+
+    function finalizeSummary(text) {
         if (!text || text.trim().length < 10) {
             return callback(null, lang === 'en'
                 ? 'Could not extract readable text from this document.'
@@ -123,7 +199,7 @@ TassDocumentProcessor.prototype.summarize = function(mediaUrl, ext, userInstruct
         var content = text.length > maxChunkSize ? text.substring(0, maxChunkSize) + '\n[Document truncated]' : text;
 
         ai.extractText(content, task, systemPrompt, callback);
-    });
+    }
 };
 
 var instance = new TassDocumentProcessor();

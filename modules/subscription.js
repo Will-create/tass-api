@@ -12,12 +12,22 @@ TassSubscriptionManager.prototype.init = function() {
     memory = MODULE('memory');
 };
 
+TassSubscriptionManager.prototype._memory = function() {
+    if (!memory) memory = MODULE('memory');
+    return memory;
+};
+
 // ─── Plan Resolution ──────────────────────────────────────────────────────────
 
 TassSubscriptionManager.prototype.getUserPlan = function(phone, callback) {
     var self = this;
+    var mem = self._memory();
 
-    memory.getCachedSubscription(phone, function(err, cached) {
+    if (!mem || typeof mem.getCachedSubscription !== 'function') {
+        return callback(null, { plan: 'free', active: true });
+    }
+
+    mem.getCachedSubscription(phone, function(err, cached) {
         if (cached) return callback(null, cached);
 
         var sql = `SELECT u.plan, u.plan_expires_at,
@@ -49,7 +59,7 @@ TassSubscriptionManager.prototype.getUserPlan = function(phone, callback) {
             }
 
             var sub = { plan: plan, active: true, expiresAt: row.plan_expires_at };
-            memory.setCachedSubscription(phone, sub, function() {});
+            mem.setCachedSubscription(phone, sub, function() {});
             callback(null, sub);
         });
     });
@@ -60,7 +70,8 @@ TassSubscriptionManager.prototype._downgradeUser = function(phone) {
     if (!pg) return;
 
     pg.query('UPDATE users SET plan = $1, updated_at = NOW() WHERE phone = $2', ['free', phone], function() {
-        MODULE('memory').redis.del('sub:' + phone, function() {});
+        var mem = MODULE('memory');
+        if (mem && mem.redis) mem.redis.del('sub:' + phone, function() {});
     });
 };
 
@@ -69,6 +80,87 @@ TassSubscriptionManager.prototype._downgradeUser = function(phone) {
 TassSubscriptionManager.prototype.generatePaymentLink = function(phone, planType, period, callback) {
     var self = this;
     var amount = self._getPlanPrice(planType, period);
+    var shortener = MODULE('shortener');
+    var reuseEnabled = String(CONF.reuse_payment_links || 'true').toLowerCase() !== 'false';
+    var scopeRecord = null;
+
+    var finalize = function(longUrl, providerRef) {
+        if (!shortener || typeof shortener.createOrUpdateScope !== 'function') {
+            return callback(null, {
+                url: longUrl,
+                shortUrl: null,
+                amount: amount,
+                currency: 'XOF',
+                ref: providerRef
+            });
+        }
+
+        shortener.createOrUpdateScope(longUrl, phone, planType, period, function(shortErr, rec) {
+            var shortUrl = !shortErr ? shortener.asPublicUrl(rec) : null;
+            callback(null, {
+                url: shortUrl || longUrl,
+                shortUrl: shortUrl,
+                longUrl: longUrl,
+                shortCode: rec && rec.code ? rec.code : null,
+                amount: amount,
+                currency: 'XOF',
+                ref: providerRef
+            });
+        });
+    };
+
+    var runFresh = function() {
+        self._createFreshPaymentLink(phone, planType, period, amount, finalize, function(err) {
+            if (!err) return;
+            // Fallback: always provide a short link even if provider call fails now.
+            if (scopeRecord && shortener && shortener.asPublicUrl(scopeRecord)) {
+                return callback(null, {
+                    url: shortener.asPublicUrl(scopeRecord),
+                    shortUrl: shortener.asPublicUrl(scopeRecord),
+                    longUrl: '',
+                    shortCode: scopeRecord.code || null,
+                    amount: amount,
+                    currency: 'XOF',
+                    ref: scopeRecord.code || null,
+                    deferred: true
+                });
+            }
+            callback(err);
+        });
+    };
+
+    var continueWithExisting = function(existing) {
+        if (!existing) return runFresh();
+        scopeRecord = existing;
+        if (reuseEnabled && existing.target_url) {
+            var existingShortUrl = shortener && shortener.asPublicUrl ? shortener.asPublicUrl(existing) : null;
+            return callback(null, {
+                url: existingShortUrl || existing.target_url,
+                shortUrl: existingShortUrl || null,
+                longUrl: existing.target_url,
+                shortCode: existing.code || null,
+                amount: amount,
+                currency: 'XOF',
+                ref: existing.code || null,
+                reused: true
+            });
+        }
+        runFresh();
+    };
+
+    if (shortener && typeof shortener.ensureScopeLink === 'function') {
+        return shortener.ensureScopeLink(phone, planType, period, function(scopeErr, scoped) {
+            if (!scopeErr && scoped) return continueWithExisting(scoped);
+            // no short link support, proceed with long-link generation only
+            runFresh();
+        });
+    }
+
+    runFresh();
+};
+
+TassSubscriptionManager.prototype._createFreshPaymentLink = function(phone, planType, period, amount, onSuccess, callback) {
+    var self = this;
 
     var apiKey = CONF.ligdicash_api_key || CONF.ligdicash_apikey;
     var authToken = CONF.ligdicash_auth_token || CONF.ligdicash_apisecret;
@@ -126,12 +218,7 @@ TassSubscriptionManager.prototype.generatePaymentLink = function(phone, planType
 
             self._createPendingPayment(phone, planType, amount, providerRef, function() {});
 
-            callback(null, {
-                url: paymentUrl,
-                amount: amount,
-                currency: 'XOF',
-                ref: providerRef
-            });
+            onSuccess(paymentUrl, providerRef);
         }).catch(function(e) {
             callback(e);
         });
@@ -148,7 +235,9 @@ TassSubscriptionManager.prototype._createPendingPayment = function(phone, plan, 
     if (!pg) return callback && callback();
 
     var sql = `INSERT INTO payments (phone, plan, amount, currency, status, provider, provider_ref)
-               VALUES ($1, $2, $3, $4, $5, $6, $7)`;
+               VALUES ($1, $2, $3, $4, $5, $6, $7)
+               ON CONFLICT (provider_ref) DO UPDATE
+               SET updated_at = NOW()`;
 
     pg.query(sql, [phone, plan, amount, 'XOF', 'pending', 'ligdicash', ref], function(err) {
         if (callback) callback(err);
@@ -234,7 +323,12 @@ TassSubscriptionManager.prototype._activatePaymentAndPlan = function(opts, callb
 
             var insertSql = `INSERT INTO payments
                              (phone, plan, amount, currency, status, provider, provider_ref, period_start, period_end, updated_at)
-                             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())`;
+                             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+                             ON CONFLICT (provider_ref) DO UPDATE
+                             SET status = EXCLUDED.status,
+                                 period_start = EXCLUDED.period_start,
+                                 period_end = EXCLUDED.period_end,
+                                 updated_at = NOW()`;
 
             pg.query(insertSql,
                 [phone, opts.plan, opts.amount, 'XOF', 'active', 'ligdicash', opts.token, opts.now, opts.expiresAt],
@@ -330,6 +424,7 @@ TassSubscriptionManager.prototype._loadLigdicash = function(callback) {
 
 TassSubscriptionManager.prototype.getUpgradeMessage = function(paymentLink, lang) {
     var price = parseInt(CONF.pro_monthly_price) || 3000;
+    var link = paymentLink || (CONF.public_base_url ? (String(CONF.public_base_url).replace(/\/+$/, '') + '/status/') : '');
 
     if (lang === 'en') {
         return '🚀 *Tass Pro* — Upgrade Now!\n\n' +
@@ -338,7 +433,7 @@ TassSubscriptionManager.prototype.getUpgradeMessage = function(paymentLink, lang
                '✅ More image generation\n' +
                '✅ Priority processing\n\n' +
                '💰 Only ' + price + ' FCFA/month\n\n' +
-               '👉 Pay here: ' + paymentLink;
+               '👉 Pay here: ' + link;
     }
 
     return '🚀 *Tass Pro* — Passez à la version supérieure !\n\n' +
@@ -347,7 +442,7 @@ TassSubscriptionManager.prototype.getUpgradeMessage = function(paymentLink, lang
            '✅ Plus de génération d\'images\n' +
            '✅ Traitement prioritaire\n\n' +
            '💰 Seulement ' + price + ' FCFA/mois\n\n' +
-           '👉 Paiement ici : ' + paymentLink;
+           '👉 Paiement ici : ' + link;
 };
 
 var instance = new TassSubscriptionManager();

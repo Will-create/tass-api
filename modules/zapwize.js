@@ -18,15 +18,23 @@ TassZapwize.prototype._baseUrl = function() {
 
 // ─── Send Text Message ────────────────────────────────────────────────────────
 
-TassZapwize.prototype.sendText = function(chatId, text, callback) {
+TassZapwize.prototype.sendText = function(chatId, text, opts, callback) {
     var self = this;
+    if (typeof opts === 'function') {
+        callback = opts;
+        opts = {};
+    }
+    opts = opts || {};
     if (!text || !chatId) return callback && callback(new Error('Missing chatId or text'));
+
+    var payload = { chatid: chatId, content: { text: text } };
+    if (opts.replyTo) payload.replyTo = opts.replyTo;
 
     REQUEST({
         url    : self._baseUrl() + '/whatsapp/message',
         method : 'POST',
         headers: self._getHeaders(),
-        body   : JSON.stringify({ chatid: chatId, content: { text: text } })
+        body   : JSON.stringify(payload)
     }, function(err, res, body) {
         if (err) {
             console.error('[Zapwize] sendText error:', err.message);
@@ -41,20 +49,23 @@ TassZapwize.prototype.sendText = function(chatId, text, callback) {
 TassZapwize.prototype.sendMedia = function(chatId, opts, callback) {
     var self = this;
     // opts: { mediaCategory, url, caption }
+    opts = opts || {};
+    var payload = {
+        chatid : chatId,
+        content: {
+            mediaCategory: opts.mediaCategory || 'image',
+            type         : 'url',
+            url          : opts.url,
+            caption      : opts.caption || ''
+        }
+    };
+    if (opts.replyTo) payload.replyTo = opts.replyTo;
 
     REQUEST({
         url    : self._baseUrl() + '/whatsapp/media',
         method : 'POST',
         headers: self._getHeaders(),
-        body   : JSON.stringify({
-            chatid : chatId,
-            content: {
-                mediaCategory: opts.mediaCategory || 'image',
-                type         : 'url',
-                url          : opts.url,
-                caption      : opts.caption || ''
-            }
-        })
+        body   : JSON.stringify(payload)
     }, function(err, res, body) {
         if (err) {
             console.error('[Zapwize] sendMedia error:', err.message);
@@ -66,14 +77,33 @@ TassZapwize.prototype.sendMedia = function(chatId, opts, callback) {
 
 // ─── Send Audio (voice reply) ─────────────────────────────────────────────────
 
-TassZapwize.prototype.sendAudio = function(chatId, audioUrl, callback) {
-    this.sendMedia(chatId, { mediaCategory: 'audio', url: audioUrl }, callback);
+TassZapwize.prototype.sendAudio = function(chatId, audioUrl, opts, callback) {
+    if (typeof opts === 'function') {
+        callback = opts;
+        opts = {};
+    }
+    opts = opts || {};
+    this.sendMedia(chatId, {
+        mediaCategory: 'audio',
+        url: audioUrl,
+        replyTo: opts.replyTo
+    }, callback);
 };
 
 // ─── Send Image ───────────────────────────────────────────────────────────────
 
-TassZapwize.prototype.sendImage = function(chatId, imageUrl, caption, callback) {
-    this.sendMedia(chatId, { mediaCategory: 'image', url: imageUrl, caption: caption || '' }, callback);
+TassZapwize.prototype.sendImage = function(chatId, imageUrl, caption, opts, callback) {
+    if (typeof opts === 'function') {
+        callback = opts;
+        opts = {};
+    }
+    opts = opts || {};
+    this.sendMedia(chatId, {
+        mediaCategory: 'image',
+        url: imageUrl,
+        caption: caption || '',
+        replyTo: opts.replyTo
+    }, callback);
 };
 
 // ─── Typing indicator (if supported) ─────────────────────────────────────────

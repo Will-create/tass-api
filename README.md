@@ -98,9 +98,11 @@ In your Zapwize dashboard:
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/webhook/` | Zapwize incoming messages |
-| `POST` | `/webhooks/payment/` | LigdiCash payment callbacks |
-| `GET` | `/health/` | Health check |
+| `POST` | `/webhook/` | Zapwize incoming messages (signature validated) |
+| `POST` | `/webhooks/payment/` | LigdiCash payment callbacks (signature validated) |
+| `GET` | `/health/` | Liveness + runtime stats |
+| `GET` | `/ready/` | Readiness probe (Redis + PostgreSQL check) |
+| `GET` | `/media/tts/{id}/` | Temporary hosted TTS audio |
 
 ---
 
@@ -156,7 +158,7 @@ Or configure external RSS sources in `definitions/news_fetcher.js`.
 
 | Purpose | Model |
 |---|---|
-| Chat/LLM | `meta-llama/Meta-Llama-3.3-70B-Instruct` |
+| Chat/LLM | `meta-llama/Meta-Llama-3-8B-Instruct` |
 | Vision | `openbmb/MiniCPM-V-2_6` |
 | ASR (Speech) | `openai/whisper-large-v3` |
 | TTS | `hexgrad/Kokoro-82M` |
@@ -187,10 +189,34 @@ For 10k–50k users:
 ## Security
 
 - HMAC webhook validation (`ZAPWIZE_WEBHOOK_SECRET`)
+- Payment callback signature validation (`ligdicash_webhook_secret` or LigdiCash auth secret fallback)
 - Rate limiting per user per day
 - Safety layer: prompt injection, dangerous content, hate speech
 - All API keys via environment variables
 - PostgreSQL parameterized queries (no SQL injection)
+
+---
+
+## Quality Gates
+
+```bash
+npm run check:syntax
+npm test
+```
+
+---
+
+## Media Worker Mode (BullMQ)
+
+For heavy video/document processing in a separate worker process:
+
+1. Set `media_queue_mode : bullmq` in `config`.
+2. Run API app as usual (`npm start`).
+3. Run media worker separately:
+
+```bash
+npm run worker:media
+```
 
 ---
 

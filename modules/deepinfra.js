@@ -14,7 +14,26 @@ TassDeepInfra.prototype._base = function() {
 };
 
 TassDeepInfra.prototype._model = function() {
-    return CONF.deepinfra_model || 'meta-llama/Meta-Llama-3.3-70B-Instruct';
+    return CONF.deepinfra_model || 'meta-llama/Meta-Llama-3-8B-Instruct';
+};
+
+TassDeepInfra.prototype._chatCompletionUrls = function() {
+    var base = (this._base() || '').replace(/\/+$/, '');
+    var urls = [];
+
+    if (!base) return ['https://api.deepinfra.com/v1/openai/chat/completions'];
+    if (base.indexOf('/chat/completions') !== -1) return [base];
+
+    urls.push(base + '/chat/completions');
+
+    if (/\/v1\/openai$/i.test(base)) {
+        urls.push(base.replace(/\/openai$/i, '') + '/chat/completions');
+    } else if (/\/v1$/i.test(base)) {
+        urls.push(base + '/openai/chat/completions');
+    }
+
+    // De-duplicate while preserving order
+    return urls.filter(function(u, i) { return urls.indexOf(u) === i; });
 };
 
 TassDeepInfra.prototype._headers = function() {
@@ -31,10 +50,61 @@ TassDeepInfra.prototype._retry = function(fn, retries, callback) {
             if (!err) return callback(null, result);
             attempt++;
             if (attempt >= retries) return callback(err);
-            setTimeout(run, 1000 * attempt);
+            var delay = err && err.retryAfterMs ? err.retryAfterMs : (1000 * attempt);
+            setTimeout(run, delay);
         });
     };
     run();
+};
+
+TassDeepInfra.prototype._parseJSONBody = function(body) {
+    if (!body) return null;
+    if (Buffer.isBuffer(body)) body = body.toString('utf8');
+    if (typeof body === 'object') return body;
+
+    var text = String(body).trim();
+    if (!text) return null;
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1); // Strip BOM
+
+    try {
+        return JSON.parse(text);
+    } catch(e) {}
+
+    // Some upstream proxies prepend/append text around JSON payloads.
+    var firstBrace = text.indexOf('{');
+    var lastBrace  = text.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+        try {
+            return JSON.parse(text.substring(firstBrace, lastBrace + 1));
+        } catch(e2) {}
+    }
+
+    // SSE-style payload fallback: parse first valid `data: { ... }` chunk.
+    if (text.indexOf('data:') !== -1) {
+        var lines = text.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (line.indexOf('data:') !== 0) continue;
+            var payload = line.substring(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            try {
+                return JSON.parse(payload);
+            } catch(e3) {}
+        }
+    }
+
+    return null;
+};
+
+TassDeepInfra.prototype._extractResponsePayload = function(res, body) {
+    if (body !== undefined && body !== null && body !== '') return body;
+    if (!res) return body;
+
+    if (res.body !== undefined && res.body !== null && res.body !== '') return res.body;
+    if (res.data !== undefined && res.data !== null && res.data !== '') return res.data;
+    if (res.response !== undefined && res.response !== null && res.response !== '') return res.response;
+    if (res.content !== undefined && res.content !== null && res.content !== '') return res.content;
+    return body;
 };
 
 // ─── Chat Completion ──────────────────────────────────────────────────────────
@@ -62,8 +132,13 @@ TassDeepInfra.prototype.chat = function(opts, callback) {
     if (opts.messages && opts.messages.length) {
         for (var i = 0; i < opts.messages.length; i++) {
             var m = opts.messages[i];
-            // Strip internal timestamp field
-            messages.push({ role: m.role, content: m.content });
+            // Keep tool-calling fields when present; drop only internal metadata.
+            var msg = { role: m.role };
+            if (m.content !== undefined) msg.content = m.content;
+            if (m.tool_calls) msg.tool_calls = m.tool_calls;
+            if (m.tool_call_id) msg.tool_call_id = m.tool_call_id;
+            if (m.name) msg.name = m.name;
+            messages.push(msg);
         }
     }
 
@@ -81,22 +156,52 @@ TassDeepInfra.prototype.chat = function(opts, callback) {
     }
 
     self._retry(function(cb) {
-        REQUEST({
-            url    : self._base() + '/chat/completions',
-            method : 'POST',
-            headers: self._headers(),
-            body   : JSON.stringify(payload)
-        }, function(err, res, body) {
-            if (err) return cb(err);
-            try {
-                var data = JSON.parse(body);
-                if (data.error) return cb(new Error(data.error.message || 'DeepInfra error'));
-                cb(null, data);
-            } catch(e) {
-                cb(new Error('Invalid JSON from DeepInfra chat'));
-            }
-        });
-    }, 2, callback);
+        var urls = self._chatCompletionUrls();
+
+        var tryUrl = function(index) {
+            var url = urls[index];
+            REQUEST({
+                url    : url,
+                method : 'POST',
+                headers: self._headers(),
+                body   : JSON.stringify(payload)
+            }, function(err, res, body) {
+                if (err) return cb(err);
+
+                var status = parseInt(res && (res.status || res.statusCode) || '0', 10) || 0;
+                var payloadBody = self._extractResponsePayload(res, body);
+                var data = self._parseJSONBody(payloadBody);
+
+                // Auto-fallback across OpenAI-compatible URL variants on 404.
+                if (status === 404 && index < urls.length - 1) return tryUrl(index + 1);
+
+                if (status === 429) {
+                    var retryAfterHeader = res && res.headers
+                        ? (res.headers['retry-after'] || res.headers['Retry-After'])
+                        : null;
+                    var retryAfterMs = parseInt(retryAfterHeader || '0', 10);
+                    var rlErr = new Error((data && data.error && data.error.message) || 'DeepInfra rate limited (HTTP 429)');
+                    if (retryAfterMs > 0) rlErr.retryAfterMs = retryAfterMs * 1000;
+                    return cb(rlErr);
+                }
+
+                if (data && data.error) return cb(new Error(data.error.message || 'DeepInfra error'));
+                if (data) return cb(null, data);
+
+                var raw = typeof payloadBody === 'string' ? payloadBody : (payloadBody ? String(payloadBody) : '');
+                var preview = raw ? raw.substring(0, 220).replace(/\s+/g, ' ') : '';
+                var parseErr = new Error('Invalid JSON from DeepInfra chat [' + url + ']' +
+                    (status ? ' (HTTP ' + status + ')' : '') +
+                    (preview ? ': ' + preview : ''));
+
+                // Transient upstream formatting glitches occasionally happen on 200.
+                if (status === 200) parseErr.retryAfterMs = 1200;
+                cb(parseErr);
+            });
+        };
+
+        tryUrl(0);
+    }, 4, callback);
 };
 
 // ─── Vision (multimodal) ──────────────────────────────────────────────────────
@@ -130,16 +235,13 @@ TassDeepInfra.prototype.vision = function(imageBase64, mimeType, userPrompt, sys
         })
     }, function(err, res, body) {
         if (err) return callback(err);
-        try {
-            var data = JSON.parse(body);
-            if (data.error) return callback(new Error(data.error.message));
-            var content = data.choices && data.choices[0] && data.choices[0].message
-                ? data.choices[0].message.content
-                : '';
-            callback(null, content);
-        } catch(e) {
-            callback(new Error('Invalid vision response'));
-        }
+        var data = self._parseJSONBody(self._extractResponsePayload(res, body));
+        if (!data) return callback(new Error('Invalid vision response'));
+        if (data.error) return callback(new Error(data.error.message || 'Vision API error'));
+        var content = data.choices && data.choices[0] && data.choices[0].message
+            ? data.choices[0].message.content
+            : '';
+        callback(null, content);
     });
 };
 
@@ -226,8 +328,18 @@ TassDeepInfra.prototype.synthesize = function(text, lang, callback) {
         encoding: 'binary'
     }, function(err, res, body) {
         if (err) return callback(err);
-        // body should be binary audio
-        callback(null, body, 'mp3');
+        var status = parseInt(res && (res.status || res.statusCode) || '0', 10) || 0;
+        var payload = self._extractResponsePayload(res, body);
+        if (status >= 400) {
+            var parsed = self._parseJSONBody(payload);
+            var msg = parsed && parsed.error ? (parsed.error.message || parsed.error) : ('TTS HTTP ' + status);
+            return callback(new Error(msg));
+        }
+
+        if (payload === undefined || payload === null || payload === '') {
+            return callback(new Error('Empty TTS audio payload'));
+        }
+        callback(null, payload, 'mp3');
     });
 };
 
@@ -253,15 +365,17 @@ TassDeepInfra.prototype.generateImage = function(prompt, callback) {
         })
     }, function(err, res, body) {
         if (err) return callback(err);
-        try {
-            var data = JSON.parse(body);
-            if (data.error) return callback(new Error(data.error));
-            var images = data.images || data.output || [];
-            if (!images.length) return callback(new Error('No image returned'));
-            callback(null, images[0]); // URL or base64
-        } catch(e) {
-            callback(new Error('Invalid image generation response'));
+        var data = self._parseJSONBody(self._extractResponsePayload(res, body));
+        if (!data) return callback(new Error('Invalid image generation response'));
+        if (data.error) {
+            var msg = typeof data.error === 'string'
+                ? data.error
+                : (data.error.message || 'Image generation error');
+            return callback(new Error(msg));
         }
+        var images = data.images || data.output || [];
+        if (!images.length) return callback(new Error('No image returned'));
+        callback(null, images[0]); // URL or base64
     });
 };
 

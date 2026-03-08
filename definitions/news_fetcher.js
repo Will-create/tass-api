@@ -24,6 +24,12 @@ var RSS_SOURCES = [
         category: 'general'
     }
 ];
+var scraper = null;
+try {
+    scraper = require('../scripts/news_bf_puppeteer_cheerio');
+} catch (e) {
+    console.warn('[News] Puppeteer scraper module unavailable:', e.message);
+}
 
 function parseRSSItem(itemStr) {
     var title   = (itemStr.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>/) ||
@@ -104,6 +110,20 @@ function fetchAllNews() {
     });
 }
 
+function runPuppeteerScrape() {
+    if (!scraper || typeof scraper.scrapeAndSave !== 'function') return;
+    var enabled = String(CONF.news_puppeteer_enabled || 'true').toLowerCase() !== 'false';
+    if (!enabled) return;
+
+    console.log('[News] Puppeteer scrape started...');
+    scraper.scrapeAndSave({ saveDb: true }).then(function(result) {
+        var count = result && result.payload ? result.payload.itemCount : 0;
+        console.log('[News] Puppeteer scrape finished. items:', count);
+    }).catch(function(err) {
+        console.error('[News] Puppeteer scrape error:', err.message);
+    });
+}
+
 ON('ready', function() {
     var interval = parseInt(CONF.news_refresh_interval) || 1800000;
 
@@ -111,8 +131,12 @@ ON('ready', function() {
     setTimeout(function() {
         console.log('[News] Initial news fetch...');
         fetchAllNews();
+        runPuppeteerScrape();
     }, 10000);
 
     // Recurring fetch
-    setInterval(fetchAllNews, interval);
+    setInterval(function() {
+        fetchAllNews();
+        runPuppeteerScrape();
+    }, interval);
 });

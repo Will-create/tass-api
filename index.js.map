@@ -14,6 +14,23 @@
 			"method": "GET",
 			"url": "/health/",
 			"owner": "controller_webhook"
+		},
+		{
+			"method": "GET",
+			"url": "/ready/",
+			"owner": "controller_webhook"
+		},
+		{
+			"method": "GET",
+			"url": "/media/tts/{id}/",
+			"owner": "controller_webhook",
+			"params": "id:string"
+		},
+		{
+			"method": "GET",
+			"url": "/u/{code}/",
+			"owner": "controller_shortener",
+			"params": "code:string"
 		}
 	]
 }

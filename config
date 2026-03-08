@@ -18,19 +18,23 @@ default-request-length  : 50mb
 
 # Timeouts
 default-response-timeout : 30000
+public_base_url         : https://pyproxy.zapwize.com
+media_store_ttl_seconds : 3600
 
 # Custom config (read via CONF)
-deepinfra_api_key       :
+deepinfra_api_key       : 5MGVir97KTPAxaR3vdkT8vVVioD80M5a
 deepinfra_base_url      : https://api.deepinfra.com/v1/openai
-deepinfra_model         : meta-llama/Meta-Llama-3.3-70B-Instruct
+deepinfra_model         : meta-llama/Meta-Llama-3-8B-Instruct
 deepinfra_vision_model  : openbmb/MiniCPM-V-2_6
 deepinfra_asr_model     : openai/whisper-large-v3
 deepinfra_tts_model     : hexgrad/Kokoro-82M
 deepinfra_image_model   : black-forest-labs/FLUX-1-schnell
 
-zapwize_api_token       :
+zapwize_api_token       : ZPW_08c9dbee8fc8413f2cea
 zapwize_api_url         : https://api.zapwize.com/v1
 zapwize_webhook_secret  :
+webhook_timestamp_tolerance_sec : 300
+respond_to_status_messages : false
 
 redis_host              : muald.com
 redis_port              : 6379
@@ -44,6 +48,8 @@ postgres_password       : platform
 
 ligdicash_api_key       :
 ligdicash_auth_token    :
+ligdicash_webhook_secret:
+payment_timestamp_tolerance_sec : 300
 ligdicash_platform      : test
 ligdicash_callback_url  :
 ligdicash_return_url    :
@@ -67,6 +73,14 @@ pro_yearly_price        : 30000
 conversation_window     : 20
 max_function_iterations : 6
 redis_ttl_seconds       : 86400
+media_worker_concurrency: 2
+media_worker_queue_max  : 100
+media_task_timeout_ms   : 90000
+media_job_timeout_ms    : 120000
+media_queue_mode        : inline
+media_queue_name        : tass-media-jobs
+media_worker_enabled    : false
+media_worker_only       : false
 
 # Safety
 rate_limit_window_ms    : 60000
@@ -74,5 +88,23 @@ rate_limit_max_req      : 30
 
 # News
 news_refresh_interval   : 1800000
+news_puppeteer_enabled  : true
+shortener_base_url      :
+reuse_payment_links     : true
+marketing_enabled       : false
+marketing_interval_ms   : 21600000
+marketing_min_days_between : 7
+marketing_batch_size    : 10
+community_enabled       : true
+community_join_link_ttl_hours : 72
+community_invite_enabled : false
+community_invite_interval_ms : 21600000
+community_invite_batch_size : 20
+community_winner_enabled : false
+community_winner_draw_hour_utc : 8
+community_winner_cooldown_days : 30
+community_upload_max_mb : 10
+community_upload_video_max_sec : 45
+community_admin_token   :
 ligdicash_apikey      : 1EB4KVDIULI2ELGD0
 ligdicash_apisecret   : eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpZF9hcHAiOiIxNTIxMSIsImlkX2Fib25uZSI6NjM0MjYsImRhdGVjcmVhdGlvbl9hcHAiOiIyMDI0LTA0LTE2IDIxOjE2OjEzIn0.PU2zN9WWCloMhIjrQKybJyFq_fpAThtdWlwIBltElu0

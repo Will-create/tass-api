@@ -50,6 +50,23 @@ TassMessageRouter.prototype.normalize = function(payload) {
         return null;
     }
 
+    var statusEnabled = String(CONF.respond_to_status_messages || '').toLowerCase() === 'true' ||
+        CONF.respond_to_status_messages === true || CONF.respond_to_status_messages === 1;
+    var from = payload.from || {};
+    var chatId = payload.chatid || '';
+    var fromId = from.id || '';
+    var isStatus = payload.isstatus === true ||
+        payload.type === 'status' ||
+        chatId === 'status@broadcast' ||
+        /@status\b/i.test(chatId) ||
+        fromId === 'status@broadcast' ||
+        /@status\b/i.test(fromId);
+
+    // Ignore status updates unless explicitly enabled in config.
+    if (isStatus && !statusEnabled) {
+        return null;
+    }
+
     // Ignore messages sent by the bot itself
     if (payload.from && payload.from.fromMe === true) {
         return null;
@@ -60,7 +77,6 @@ TassMessageRouter.prototype.normalize = function(payload) {
         return null;
     }
 
-    var from    = payload.from || {};
     var group   = payload.group || {};
     var isGroup = payload.isgroup === true;
 
@@ -72,6 +88,7 @@ TassMessageRouter.prototype.normalize = function(payload) {
         pushName    : from.pushname || from.number || 'User',
         type        : this._mapType(payload.type),
         isGroup     : isGroup,
+        isStatus    : isStatus,
         isTagged    : payload.istag === true,
         isFromMe    : from.fromMe === true,
         group       : { id: group.id || '', name: group.name || '' },
@@ -147,7 +164,7 @@ TassMessageRouter.prototype._mapType = function(raw) {
     var map = {
         text: 'text', image: 'image', voice: 'voice', video: 'video',
         document: 'document', location: 'location', contact: 'contact',
-        sticker: 'sticker', poll: 'poll', reaction: 'reaction'
+        sticker: 'sticker', poll: 'poll', reaction: 'reaction', status: 'text'
     };
     return map[raw] || 'unknown';
 };

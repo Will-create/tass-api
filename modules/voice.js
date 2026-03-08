@@ -50,8 +50,7 @@ TassVoiceProcessor.prototype.transcribe = function(mediaUrl, ext, callback) {
     });
 };
 
-// Generate TTS audio from text, upload to temp storage, return URL
-// For now, returns a data URI or you can extend to upload to your CDN
+// Generate TTS audio from text and return playable URL/data URI
 TassVoiceProcessor.prototype.synthesize = function(text, lang, callback) {
     var ai = MODULE('deepinfra');
 
@@ -63,10 +62,23 @@ TassVoiceProcessor.prototype.synthesize = function(text, lang, callback) {
             console.error('[Voice] TTS error:', err.message);
             return callback(err);
         }
-        // Return base64 data URI — caller can upload to CDN or store
-        var base64 = Buffer.isBuffer(audioBuffer)
-            ? audioBuffer.toString('base64')
-            : Buffer.from(audioBuffer, 'binary').toString('base64');
+        if (audioBuffer === undefined || audioBuffer === null || audioBuffer === '') {
+            return callback(new Error('TTS returned empty audio buffer'));
+        }
+        var buf = Buffer.isBuffer(audioBuffer)
+            ? audioBuffer
+            : Buffer.from(audioBuffer, 'binary');
+
+        var publicBase = (CONF.public_base_url || '').replace(/\/+$/, '');
+        var store = MODULE('mediastore');
+        if (publicBase && store && typeof store.saveAudio === 'function') {
+            return store.saveAudio(buf, format || 'mp3', function(storeErr, rec) {
+                if (storeErr) return callback(storeErr);
+                callback(null, publicBase + '/media/tts/' + rec.id + '/');
+            });
+        }
+
+        var base64 = buf.toString('base64');
         callback(null, 'data:audio/' + (format || 'mp3') + ';base64,' + base64);
     });
 };

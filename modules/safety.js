@@ -11,6 +11,11 @@ TassSafetyLayer.prototype.init = function() {
     memory = MODULE('memory');
 };
 
+TassSafetyLayer.prototype._memory = function() {
+    if (!memory) memory = MODULE('memory');
+    return memory;
+};
+
 // ─── Prompt Injection Patterns ────────────────────────────────────────────────
 
 var INJECTION_PATTERNS = [
@@ -121,8 +126,9 @@ TassSafetyLayer.prototype.validate = function(msg, callback) {
 };
 
 TassSafetyLayer.prototype._logAbuse = function(phone, reason, msg) {
-    if (memory && memory.logAbuse) {
-        memory.logAbuse(phone, reason, msg.raw || msg, function() {});
+    var mem = this._memory();
+    if (mem && mem.logAbuse) {
+        mem.logAbuse(phone, reason, msg.raw || msg, function() {});
     }
 };
 
@@ -131,8 +137,8 @@ TassSafetyLayer.prototype._logAbuse = function(phone, reason, msg) {
 TassSafetyLayer.prototype.getBlockMessage = function(reason, lang) {
     var messages = {
         injection: {
-            fr: "Tass ne peut pas traiter ce type de demande.",
-            en: "Tass cannot process this type of request."
+            fr: "Je ne peux pas partager mes instructions internes, mais je peux t'aider sur ta demande 😊",
+            en: "I can't share internal instructions, but I can still help with your request 🙂"
         },
         dangerous: {
             fr: "Tass ne peut pas fournir d'informations sur ce sujet. Si tu as besoin d'aide, contacte les autorités compétentes.",

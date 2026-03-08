@@ -1,2 +1,2 @@
-require('total4/debug')();
+require('total4/debug')({ port: 8005 });
 

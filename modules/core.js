@@ -10,6 +10,13 @@ var MAX_ITERATIONS = 6;
 
 function TassCore() {}
 
+TassCore.prototype._replyOptions = function(msg) {
+    if (msg && msg.isStatus && msg.id) {
+        return { replyTo: msg.id };
+    }
+    return {};
+};
+
 TassCore.prototype._modules = function() {
     return {
         router    : MODULE('router'),
@@ -20,7 +27,10 @@ TassCore.prototype._modules = function() {
         ai        : MODULE('deepinfra'),
         voice     : MODULE('voice'),
         image     : MODULE('image'),
+        video     : MODULE('video'),
         document  : MODULE('document'),
+        workqueue : MODULE('workqueue'),
+        mediajobs : MODULE('mediajobs'),
         lang      : MODULE('language'),
         orch      : MODULE('orchestrator'),
         zapwize   : MODULE('zapwize')
@@ -36,6 +46,11 @@ TassCore.prototype.process = function(payload, callback) {
     var self = this;
     var m    = self._modules();
     callback = callback || function() {};
+
+    if (!MAIN.pgPool) {
+        console.warn('[Core] Skipping message: PostgreSQL not initialized yet');
+        return callback(null);
+    }
 
     // ── 1. Normalize message ─────────────────────────────────────────────────
     var msg = m.router.normalize(payload);
@@ -75,21 +90,9 @@ TassCore.prototype.process = function(payload, callback) {
 TassCore.prototype._processWithContext = function(msg, user, plan, lang, m, callback) {
     var self = this;
 
-    // ── 3. Group filtering ───────────────────────────────────────────────────
-    if (msg.isGroup) {
-        var groupRespondMode = 'tagged'; // default
-        if (msg.group && msg.group.id) {
-            // async group lookup — for speed, proceed with tagged default
-            m.memory.getOrCreateGroup(msg.group.id, msg.group.name, function() {});
-        }
-        if (!m.router.shouldRespondInGroup(msg, groupRespondMode)) {
-            console.log('[Core] Group message not tagged — ignoring');
-            return callback(null);
-        }
-    }
-
-    // ── 4. Safety check ──────────────────────────────────────────────────────
-    m.safety.validate(msg, function(err, safetyResult) {
+    var continueProcessing = function() {
+        // ── 4. Safety check ──────────────────────────────────────────────────────
+        m.safety.validate(msg, function(err, safetyResult) {
         if (!safetyResult.safe) {
             if (safetyResult.block) {
                 var blockMsg = m.safety.getBlockMessage(safetyResult.responseKey, lang);
@@ -125,6 +128,9 @@ TassCore.prototype._processWithContext = function(msg, user, plan, lang, m, call
             if (text === '/STATUS') {
                 return self._handleStatus(msg, plan, lang, m, callback);
             }
+            if (text === '/COMMUNAUTE' || text === '/COMMUNITY' || text === 'COMMUNAUTE' || text === 'COMMUNITY') {
+                return self._handleCommunity(msg, lang, m, callback);
+            }
 
             // ── 7. Media preprocessing ────────────────────────────────────────
             self._preprocessMedia(msg, lang, m, function(err, processedMsg) {
@@ -156,6 +162,14 @@ TassCore.prototype._processWithContext = function(msg, user, plan, lang, m, call
                     self._runModelLoop(processedMsg, systemPrompt, history, ctx, m, function(err, finalText, toolCtx) {
                         if (err) {
                             console.error('[Core] Model loop error:', err.message);
+                            var emsg = (err && err.message ? err.message : '').toLowerCase();
+                            var isBusy = emsg.indexOf('429') !== -1 || emsg.indexOf('rate limited') !== -1 || emsg.indexOf('model busy') !== -1;
+                            if (isBusy) {
+                                var busyMsg = lang === 'en'
+                                    ? '⏳ The AI model is busy right now. Please retry in a few seconds.'
+                                    : '⏳ Le modèle IA est occupé pour le moment. Réessaie dans quelques secondes.';
+                                return self._send(msg, busyMsg, false, m, callback);
+                            }
                             var errMsg = lang === 'en'
                                 ? '⚠️ An error occurred. Please try again.'
                                 : '⚠️ Une erreur s\'est produite. Veuillez réessayer.';
@@ -191,9 +205,10 @@ TassCore.prototype._processWithContext = function(msg, user, plan, lang, m, call
                         // ── 11. Handle special tool outputs ───────────────────
                         // If an image was generated, send it as media
                         if (toolCtx && toolCtx._generatedImageUrl) {
-                            m.zapwize.sendImage(msg.chatId, toolCtx._generatedImageUrl, finalText, function(err) {
-                                if (err) m.zapwize.sendText(msg.chatId, finalText, function() {});
-                                if (warningMsg) m.zapwize.sendText(msg.chatId, warningMsg, function() {});
+                            var replyOpts = self._replyOptions(msg);
+                            m.zapwize.sendImage(msg.chatId, toolCtx._generatedImageUrl, finalText, replyOpts, function(err) {
+                                if (err) m.zapwize.sendText(msg.chatId, finalText, replyOpts, function() {});
+                                if (warningMsg) m.zapwize.sendText(msg.chatId, warningMsg, replyOpts, function() {});
                             });
                             return callback(null);
                         }
@@ -211,6 +226,32 @@ TassCore.prototype._processWithContext = function(msg, user, plan, lang, m, call
             });
         });
     });
+    };
+
+    // ── 3. Group filtering ───────────────────────────────────────────────────
+    if (msg.isGroup) {
+        var groupRespondMode = 'tagged'; // default
+        if (!msg.group || !msg.group.id) {
+            if (!m.router.shouldRespondInGroup(msg, groupRespondMode)) {
+                console.log('[Core] Group message not tagged — ignoring');
+                return callback(null);
+            }
+            return continueProcessing();
+        }
+
+        return m.memory.getOrCreateGroup(msg.group.id, msg.group.name, function(err, groupMeta) {
+            if (!err && groupMeta && groupMeta.respond_mode) {
+                groupRespondMode = String(groupMeta.respond_mode).toLowerCase();
+            }
+            if (!m.router.shouldRespondInGroup(msg, groupRespondMode)) {
+                console.log('[Core] Group message ignored (respond_mode=' + groupRespondMode + ')');
+                return callback(null);
+            }
+            continueProcessing();
+        });
+    }
+
+    continueProcessing();
 };
 
 // ─── Model Loop (function calling) ───────────────────────────────────────────
@@ -321,12 +362,65 @@ TassCore.prototype._preprocessMedia = function(msg, lang, m, callback) {
         return;
     }
 
+    if (msg.type === 'video') {
+        var videoPrompt = msg.text || (lang === 'en'
+            ? 'Summarize what is happening in this video.'
+            : 'Résume ce qui se passe dans cette vidéo.');
+        var taskTimeout = parseInt(CONF.media_task_timeout_ms || '90000', 10) || 90000;
+        var finished = false;
+        var timer = setTimeout(function() {
+            if (finished) return;
+            finished = true;
+            callback(new Error('Video processing timeout'), msg);
+        }, taskTimeout);
+
+        m.mediajobs.enqueue('video', {
+            mediaUrl: msg.media && msg.media.url,
+            userPrompt: videoPrompt,
+            lang: lang,
+            originalText: msg.text || ''
+        }, function(err, result) {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            if (err) return callback(err, msg);
+            var summary = result && result.summary ? result.summary : '';
+            msg._videoSummary = summary;
+            msg._fullUserContent = result && result.fullUserContent
+                ? result.fullUserContent
+                : ('[Video sent by user]\n' + summary + (msg.text ? '\n[User instruction]: ' + msg.text : ''));
+            msg.text = msg._fullUserContent;
+            callback(null, msg);
+        });
+        return;
+    }
+
     if (msg.type === 'document') {
         var docSystemPrompt = PROMPT.build(lang);
-        m.document.summarize(msg.media.url, msg.media.ext, msg.text, lang, docSystemPrompt, function(err, summary) {
+        var docTimeout = parseInt(CONF.media_task_timeout_ms || '90000', 10) || 90000;
+        var doneDoc = false;
+        var docTimer = setTimeout(function() {
+            if (doneDoc) return;
+            doneDoc = true;
+            callback(new Error('Document processing timeout'), msg);
+        }, docTimeout);
+
+        m.mediajobs.enqueue('document', {
+            mediaUrl: msg.media && msg.media.url,
+            ext: msg.media && msg.media.ext,
+            name: msg.media && msg.media.name,
+            originalText: msg.text || '',
+            lang: lang
+        }, function(err, result) {
+            if (doneDoc) return;
+            doneDoc = true;
+            clearTimeout(docTimer);
             if (err) return callback(err, msg);
+            var summary = result && result.summary ? result.summary : '';
             msg._docSummary = summary;
-            msg._fullUserContent = '[Document: ' + (msg.media.name || 'file') + ']\n' + summary;
+            msg._fullUserContent = result && result.fullUserContent
+                ? result.fullUserContent
+                : ('[Document: ' + (msg.media.name || 'file') + ']\n' + summary);
             msg.text = msg._fullUserContent;
             callback(null, msg);
         });
@@ -351,21 +445,20 @@ TassCore.prototype._preprocessMedia = function(msg, lang, m, callback) {
 
 TassCore.prototype._send = function(msg, text, asVoice, m, callback) {
     var self = this;
+    var replyOpts = self._replyOptions(msg);
 
     if (asVoice) {
         // Try TTS — fall back to text if it fails
         m.voice.synthesize(text, MODULE('language').detect(text) || 'fr', function(err, audioDataUri) {
             if (err) {
                 console.warn('[Core] TTS failed, falling back to text:', err.message);
-                m.zapwize.sendText(msg.chatId, text, callback);
+                m.zapwize.sendText(msg.chatId, text, replyOpts, callback);
                 return;
             }
-            // For now, send audio as data URI
-            // In production, upload to CDN first and get a URL
-            m.zapwize.sendAudio(msg.chatId, audioDataUri, function(err) {
+            m.zapwize.sendAudio(msg.chatId, audioDataUri, replyOpts, function(err) {
                 if (err) {
                     // Fallback to text
-                    m.zapwize.sendText(msg.chatId, text, callback);
+                    m.zapwize.sendText(msg.chatId, text, replyOpts, callback);
                 } else {
                     callback(null);
                 }
@@ -374,7 +467,7 @@ TassCore.prototype._send = function(msg, text, asVoice, m, callback) {
         return;
     }
 
-    m.zapwize.sendText(msg.chatId, text, function(err) {
+    m.zapwize.sendText(msg.chatId, text, replyOpts, function(err) {
         if (err) console.error('[Core] sendText error:', err.message);
         callback(err);
     });
@@ -391,7 +484,7 @@ TassCore.prototype._handleUpgrade = function(msg, lang, m, callback) {
         if (err || !linkData) {
             text = lang === 'en' ? 'Payment link generation failed. Please try again.' : 'Échec de la génération du lien de paiement. Veuillez réessayer.';
         } else {
-            text = sub.getUpgradeMessage(linkData.url, lang);
+            text = sub.getUpgradeMessage(linkData.shortUrl || linkData.url, lang);
         }
         self._send(msg, text, false, m, callback);
     });
@@ -426,6 +519,32 @@ TassCore.prototype._handleStatus = function(msg, plan, lang, m, callback) {
                 '\nVocal (s): ' + (usage.voiceSec || 0) + '/' + limits.voiceSec +
                 '\nImages: ' + (usage.images || 0) + '/' + limits.images;
         }
+        self._send(msg, text, false, m, callback);
+    });
+};
+
+TassCore.prototype._handleCommunity = function(msg, lang, m, callback) {
+    var self = this;
+    var community = MODULE('community');
+    if (!community || typeof community.getJoinLink !== 'function') {
+        var unavailable = lang === 'en'
+            ? 'Community join link is unavailable right now.'
+            : 'Le lien d\'inscription à la communauté est indisponible pour le moment.';
+        return self._send(msg, unavailable, false, m, callback);
+    }
+
+    community.logInvite(msg.phone, 'join_invite', function() {});
+    community.getJoinLink(msg.phone, 'join_invite', function(err, linkData) {
+        if (err || !linkData || !linkData.url) {
+            var fail = lang === 'en'
+                ? 'Community join link is unavailable right now.'
+                : 'Le lien d\'inscription à la communauté est indisponible pour le moment.';
+            return self._send(msg, fail, false, m, callback);
+        }
+
+        var text = lang === 'en'
+            ? '🤝 *Join the TASS Community*\n\n10k members share trusted recommendations and free visibility opportunities.\n\nJoin here: ' + linkData.url
+            : '🤝 *Rejoins la Communauté TASS*\n\n10k membres partagent des recommandations utiles et des opportunités de visibilité gratuite.\n\nInscription: ' + linkData.url;
         self._send(msg, text, false, m, callback);
     });
 };
