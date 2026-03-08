@@ -98,12 +98,18 @@ TassDocumentProcessor.prototype._extractByKind = function(buffer, kind, callback
     callback(null, buffer.toString('utf-8').replace(/[^\x20-\x7E\n]/g, ' ').substring(0, 10000));
 };
 
-TassDocumentProcessor.prototype._ocrFromImageBuffer = function(imageBuffer, lang, callback) {
+TassDocumentProcessor.prototype._ocrFromImageBuffer = function(imageBuffer, lang, opts, callback) {
     var ai = MODULE('deepinfra');
-    var prompt = lang === 'en'
-        ? 'Extract all readable text from this image exactly. Keep original language.'
-        : 'Extrais tout le texte lisible de cette image avec précision. Garde la langue originale.';
-    ai.vision(imageBuffer.toString('base64'), 'image/png', prompt, null, function(err, text) {
+    if (typeof opts === 'function') {
+        callback = opts;
+        opts = {};
+    }
+    opts = opts || {};
+    ai.ocr(imageBuffer.toString('base64'), 'image/png', lang, {
+        plan: opts.plan || 'free',
+        phone: opts.phone || null,
+        chatId: opts.chatId || null
+    }, function(err, text) {
         if (err) return callback(err);
         callback(null, (text || '').trim());
     });
@@ -148,9 +154,14 @@ TassDocumentProcessor.prototype.extract = function(mediaUrl, ext, callback) {
 };
 
 // Extract + summarize via LLM
-TassDocumentProcessor.prototype.summarize = function(mediaUrl, ext, userInstruction, lang, systemPrompt, callback) {
+TassDocumentProcessor.prototype.summarize = function(mediaUrl, ext, userInstruction, lang, systemPrompt, opts, callback) {
     var self = this;
     var ai   = MODULE('deepinfra');
+    if (typeof opts === 'function') {
+        callback = opts;
+        opts = {};
+    }
+    opts = opts || {};
 
     self._downloadBuffer(mediaUrl, function(err, buffer) {
         if (err) return callback(err);
@@ -163,7 +174,7 @@ TassDocumentProcessor.prototype.summarize = function(mediaUrl, ext, userInstruct
             if (!needsOcr) return finalizeSummary(text);
 
             if (kind === 'image') {
-                return self._ocrFromImageBuffer(buffer, lang, function(ocrErr, ocrText) {
+                return self._ocrFromImageBuffer(buffer, lang, { plan: opts.plan || 'free' }, function(ocrErr, ocrText) {
                     if (!ocrErr && ocrText && ocrText.length > 10) return finalizeSummary(ocrText);
                     finalizeSummary(text || '');
                 });
@@ -172,7 +183,7 @@ TassDocumentProcessor.prototype.summarize = function(mediaUrl, ext, userInstruct
             if (kind === 'pdf') {
                 return self._pdfFirstPageToImageBuffer(buffer, function(convErr, imageBuffer) {
                     if (convErr || !imageBuffer) return finalizeSummary(text || '');
-                    self._ocrFromImageBuffer(imageBuffer, lang, function(ocrErr2, ocrText2) {
+                    self._ocrFromImageBuffer(imageBuffer, lang, { plan: opts.plan || 'free' }, function(ocrErr2, ocrText2) {
                         if (!ocrErr2 && ocrText2 && ocrText2.length > 10) return finalizeSummary(ocrText2);
                         finalizeSummary(text || '');
                     });
@@ -198,7 +209,11 @@ TassDocumentProcessor.prototype.summarize = function(mediaUrl, ext, userInstruct
         var maxChunkSize = 15000;
         var content = text.length > maxChunkSize ? text.substring(0, maxChunkSize) + '\n[Document truncated]' : text;
 
-        ai.extractText(content, task, systemPrompt, callback);
+        ai.extractText(content, task, systemPrompt, {
+            plan: opts.plan || 'free',
+            phone: opts.phone || null,
+            chatId: opts.chatId || null
+        }, callback);
     }
 };
 

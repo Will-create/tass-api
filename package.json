@@ -7,6 +7,7 @@
     "start": "node index.js",
     "dev": "node index.js --debug",
     "worker:media": "MEDIA_WORKER_ENABLED=1 MEDIA_WORKER_ONLY=1 MEDIA_QUEUE_MODE=bullmq node index.js",
+    "worker:knowledge": "KNOWLEDGE_WORKER_ENABLED=1 MEDIA_WORKER_ONLY=1 KNOWLEDGE_QUEUE_MODE=bullmq node index.js",
     "scrape:bf-news": "node scripts/news_bf_puppeteer_cheerio.js",
     "scrape:bf-news:db": "node scripts/news_bf_puppeteer_cheerio.js --save-db",
     "check:syntax": "node scripts/check_syntax.js",

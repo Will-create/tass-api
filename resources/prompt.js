@@ -2,6 +2,8 @@
 
 // resources/prompt.js
 // Builds the dynamic system prompt for Tass
+var Fs = require('fs');
+var Path = require('path');
 
 var TODAY = function() {
     return new Date().toLocaleDateString('fr-FR', {
@@ -94,15 +96,60 @@ var BASE_IDENTITY_EN = `You are **Tass**, a Burkinabè AI assistant available on
 - Common mobile operators: Orange BF, Moov Africa
 - Official language: French (plus Mooré, Dioula, and other national languages)`;
 
-function buildSystemPrompt(language, extra) {
-    var date = TODAY();
-    var base;
+var IDENTITY_PATH = Path.join(__dirname, '..', 'identity.md');
 
-    if (language === 'en') {
-        base = BASE_IDENTITY_EN.replace('{DATE}', date);
-    } else {
-        base = BASE_IDENTITY_FR.replace('{DATE}', date);
+function extractIdentityPromptFromMarkdown(markdown) {
+    if (!markdown) return '';
+
+    // Prefer fenced ```text blocks so identity.md can include docs plus prompt.
+    var match = markdown.match(/```text\s*([\s\S]*?)```/i);
+    if (match && match[1]) return match[1].trim();
+
+    // Fallback: first fenced block of any type.
+    match = markdown.match(/```[\w-]*\s*([\s\S]*?)```/);
+    if (match && match[1]) return match[1].trim();
+
+    return String(markdown).trim();
+}
+
+function loadIdentityPromptFromFile() {
+    try {
+        if (!Fs.existsSync(IDENTITY_PATH)) return '';
+        var markdown = Fs.readFileSync(IDENTITY_PATH, 'utf8');
+        return extractIdentityPromptFromMarkdown(markdown);
+    } catch (e) {
+        return '';
     }
+}
+
+function localContextBlock(language) {
+    var date = TODAY();
+    if (language === 'en') {
+        return [
+            'Local Context',
+            '- Main currency: CFA Franc (XOF/FCFA)',
+            '- Time zone: WAT (UTC+1) — West Africa',
+            '- Today: ' + date,
+            '- Common mobile operators: Orange BF, Moov Africa',
+            '- Official language: French (plus Mooré, Dioula, and other national languages)'
+        ].join('\n');
+    }
+
+    return [
+        'Contexte local',
+        '- Monnaie principale : Franc CFA (XOF/FCFA)',
+        '- Fuseau horaire : WAT (UTC+1) — Afrique de l\'Ouest',
+        '- Aujourd\'hui : ' + date,
+        '- Opérateurs mobiles courants : Orange BF, Moov Africa',
+        '- Langue officielle : Français (plus Moore, Dioula et d\'autres langues nationales)'
+    ].join('\n');
+}
+
+function buildSystemPrompt(language, extra) {
+    var fileIdentity = loadIdentityPromptFromFile();
+    var base = fileIdentity || (language === 'en' ? BASE_IDENTITY_EN : BASE_IDENTITY_FR).replace('{DATE}', TODAY());
+
+    base += '\n\n' + localContextBlock(language);
 
     if (extra) {
         base += '\n\n' + extra;

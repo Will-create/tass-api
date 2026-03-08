@@ -2,13 +2,87 @@
 	"routes": [
 		{
 			"method": "POST",
+			"url": "/admin/community/contacts/sync/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "POST",
 			"url": "/webhooks/payment/",
 			"owner": "controller_webhook"
 		},
 		{
 			"method": "POST",
+			"url": "/admin/community/submissions/{id}/approve/",
+			"owner": "controller_community_admin",
+			"params": "id:string"
+		},
+		{
+			"method": "POST",
+			"url": "/admin/community/submissions/{id}/reject/",
+			"owner": "controller_community_admin",
+			"params": "id:string"
+		},
+		{
+			"method": "POST",
 			"url": "/webhook/",
 			"owner": "controller_webhook"
+		},
+		{
+			"method": "POST",
+			"url": "/admin/login/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "POST",
+			"url": "/community/join/{token}/",
+			"owner": "controller_community",
+			"params": "token:string"
+		},
+		{
+			"method": "GET",
+			"url": "/admin/community/submissions/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "GET",
+			"url": "/admin/community/members/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "GET",
+			"url": "/admin/community/analytics/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "GET",
+			"url": "/admin/community/contacts/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "GET",
+			"url": "/admin/community/model-metrics/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "GET",
+			"url": "/admin/login/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "GET",
+			"url": "/admin/logout/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "GET",
+			"url": "/admin/community/",
+			"owner": "controller_community_admin"
+		},
+		{
+			"method": "GET",
+			"url": "/community/join/{token}/",
+			"owner": "controller_community",
+			"params": "token:string"
 		},
 		{
 			"method": "GET",

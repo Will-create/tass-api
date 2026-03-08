@@ -111,6 +111,7 @@ In your Zapwize dashboard:
 | Function | Trigger |
 |---|---|
 | `getBurkinaNews` | User asks about news, actualités |
+| `getBurkinaKnowledge` | User asks for Burkina institutions, sectors, ecosystem context |
 | `webSearch` | Real-time web lookup |
 | `generateImage` | User asks to create/draw an image |
 | `getExchangeRates` | Currency conversion |
@@ -151,6 +152,44 @@ VALUES ('Titre', 'Résumé', 'RTB', 'https://...', 'politics', 'BF', NOW());
 ```
 
 Or configure external RSS sources in `definitions/news_fetcher.js`.
+
+## Knowledge Hub (Workers + Sub-agents Foundation)
+
+The app now includes a centralized knowledge layer:
+
+- `knowledge_sources`: registry of ingestion sources (news, gov, social, manual)
+- `knowledge_items`: normalized items used by the assistant for local context retrieval
+- `modules/knowledge.js`: upsert + search + formatting service
+- `definitions/knowledge_worker.js`: scheduler that enqueues:
+  - seeds core Burkina institutions from `resources/bf_institutions_seed.json`
+  - ingests recent records from `news` into the knowledge base every interval
+- `modules/knowledge_connectors.js`: connector sub-agent engine for RSS/JSON feeds
+- `definitions/knowledge_connectors_worker.js`: scheduler for connector sub-agent sync jobs
+- `modules/knowledge_tasks.js`: task executors (`seed_institutions`, `ingest_news`, `sync_connectors`)
+- `modules/knowledgejobs.js`: queue abstraction (`inline` or `bullmq`)
+- `definitions/knowledge_job_worker.js`: optional BullMQ worker for knowledge jobs
+- `resources/knowledge_connectors.json`: source registry (gov/news/social/public channels)
+
+Config keys:
+
+- `knowledge_enabled` (master switch for all knowledge ingestion/jobs/workers)
+- `knowledge_tool_enabled` (enables/disables runtime `getBurkinaKnowledge` tool)
+- `knowledge_worker_enabled` (default `true`)
+- `knowledge_refresh_interval` (default `900000` ms)
+- `knowledge_ingest_news_limit` (default `250`)
+- `knowledge_connectors_enabled` (default `true`)
+- `knowledge_connectors_interval_ms` (default `600000` ms)
+- `knowledge_connectors_startup_delay_ms` (default `20000` ms)
+- `knowledge_queue_mode` (`inline` or `bullmq`, default `inline`)
+- `knowledge_queue_name` (default `tass-knowledge-jobs`)
+- `knowledge_worker_concurrency` (default `2`)
+- `knowledge_job_worker_enabled` (default `false`)
+
+Run dedicated knowledge worker process (BullMQ mode):
+
+```bash
+npm run worker:knowledge
+```
 
 ---
 

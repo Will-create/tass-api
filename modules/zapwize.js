@@ -16,6 +16,47 @@ TassZapwize.prototype._baseUrl = function() {
     return (CONF.zapwize_api_url || 'https://api.zapwize.com/v1');
 };
 
+TassZapwize.prototype._requestJson = function(method, path, body, callback) {
+    var self = this;
+    var url = /^https?:\/\//i.test(path) ? path : (self._baseUrl() + path);
+    var req = {
+        url: url,
+        method: method || 'GET',
+        headers: self._getHeaders()
+    };
+    if (body !== undefined && body !== null) req.body = JSON.stringify(body);
+
+    REQUEST(req, function(err, res, raw) {
+        if (err) return callback && callback(err);
+        var parsed = raw;
+        if (typeof raw === 'string' && raw.length) {
+            try { parsed = JSON.parse(raw); } catch (e) {}
+        }
+        callback && callback(null, parsed, res);
+    });
+};
+
+TassZapwize.prototype._extractActionPayload = function(payload) {
+    if (!payload) return null;
+    if (payload.data && typeof payload.data === 'object') return payload.data;
+    if (payload.result && typeof payload.result === 'object') return payload.result;
+    return payload;
+};
+
+TassZapwize.prototype.groupAction = function(action, payload, callback) {
+    var act = String(action || '').trim().toLowerCase();
+    if (!act) return callback && callback(new Error('Missing group action'));
+    var base = String(CONF.zapwize_group_action_base || '/whatsapp/group');
+    var endpoint = base.replace(/\/+$/, '') + '/' + act + '/';
+    this._requestJson('POST', endpoint, payload || {}, function(err, body) {
+        if (err) return callback && callback(err);
+        if (body && typeof body.success === 'boolean' && body.success === false) {
+            return callback && callback(new Error(body.message || ('Zapwize group action "' + act + '" failed')));
+        }
+        callback && callback(null, body);
+    });
+};
+
 // ─── Send Text Message ────────────────────────────────────────────────────────
 
 TassZapwize.prototype.sendText = function(chatId, text, opts, callback) {
@@ -119,6 +160,31 @@ TassZapwize.prototype.sendTyping = function(chatId, callback) {
         // Ignore errors — typing is best-effort
         if (callback) callback(err);
     });
+};
+
+TassZapwize.prototype.getGroupMetadata = function(chatId, callback) {
+    this.groupAction('metadata', { chatid: chatId }, callback);
+};
+
+TassZapwize.prototype.getGroupParticipants = function(chatId, callback) {
+    this.groupAction('participants', { chatid: chatId }, callback);
+};
+
+TassZapwize.prototype.extractGroupParticipants = function(payload) {
+    var src = this._extractActionPayload(payload);
+    if (!src) return [];
+    if (Array.isArray(src)) return src;
+    if (Array.isArray(src.participants)) return src.participants;
+    if (Array.isArray(src.members)) return src.members;
+    if (src.group && Array.isArray(src.group.participants)) return src.group.participants;
+    if (src.metadata && Array.isArray(src.metadata.participants)) return src.metadata.participants;
+    return [];
+};
+
+TassZapwize.prototype.extractGroupName = function(payload) {
+    var src = this._extractActionPayload(payload);
+    if (!src) return '';
+    return String(src.subject || src.name || src.group_name || (src.group && src.group.subject) || '').trim();
 };
 
 // ─── Download media from Zapwize CDN ─────────────────────────────────────────

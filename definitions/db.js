@@ -307,6 +307,131 @@ CREATE TABLE IF NOT EXISTS community_invite_logs (
 
 CREATE INDEX IF NOT EXISTS idx_comm_invite_phone ON community_invite_logs(phone);
 CREATE INDEX IF NOT EXISTS idx_comm_invite_sent ON community_invite_logs(sent_at);
+
+-- Contacts captured from bot interactions and group membership sync
+CREATE TABLE IF NOT EXISTS contacts (
+    id                  BIGSERIAL PRIMARY KEY,
+    phone               VARCHAR(30)  NOT NULL UNIQUE,
+    pushname            VARCHAR(160),
+    country_code        VARCHAR(10),
+    first_seen_at       TIMESTAMP    DEFAULT NOW(),
+    last_seen_at        TIMESTAMP    DEFAULT NOW(),
+    last_message_at     TIMESTAMP,
+    last_chat_id        VARCHAR(120),
+    is_user_sender      BOOLEAN      DEFAULT FALSE,
+    is_group_member     BOOLEAN      DEFAULT FALSE,
+    from_message_count  INTEGER      DEFAULT 0,
+    from_group_count    INTEGER      DEFAULT 0,
+    last_source         VARCHAR(40),
+    created_at          TIMESTAMP    DEFAULT NOW(),
+    updated_at          TIMESTAMP    DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_contacts_last_seen ON contacts(last_seen_at);
+CREATE INDEX IF NOT EXISTS idx_contacts_sender ON contacts(is_user_sender);
+CREATE INDEX IF NOT EXISTS idx_contacts_group_member ON contacts(is_group_member);
+CREATE INDEX IF NOT EXISTS idx_contacts_last_source ON contacts(last_source);
+
+CREATE TABLE IF NOT EXISTS contact_group_memberships (
+    id                  BIGSERIAL PRIMARY KEY,
+    contact_phone       VARCHAR(30)  NOT NULL,
+    group_id            VARCHAR(120) NOT NULL,
+    group_name          VARCHAR(200),
+    source              VARCHAR(40)  DEFAULT 'webhook',
+    first_seen_at       TIMESTAMP    DEFAULT NOW(),
+    last_seen_at        TIMESTAMP    DEFAULT NOW(),
+    created_at          TIMESTAMP    DEFAULT NOW(),
+    updated_at          TIMESTAMP    DEFAULT NOW(),
+    UNIQUE(contact_phone, group_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cgm_group ON contact_group_memberships(group_id);
+CREATE INDEX IF NOT EXISTS idx_cgm_contact ON contact_group_memberships(contact_phone);
+CREATE INDEX IF NOT EXISTS idx_cgm_last_seen ON contact_group_memberships(last_seen_at);
+
+CREATE TABLE IF NOT EXISTS contact_sync_logs (
+    id                  BIGSERIAL PRIMARY KEY,
+    trigger_type        VARCHAR(40)  NOT NULL DEFAULT 'manual_admin',
+    status              VARCHAR(20)  NOT NULL DEFAULT 'success',
+    groups_scanned      INTEGER      DEFAULT 0,
+    members_seen        INTEGER      DEFAULT 0,
+    contacts_upserted   INTEGER      DEFAULT 0,
+    error_message       TEXT,
+    created_at          TIMESTAMP    DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_contact_sync_logs_created ON contact_sync_logs(created_at);
+
+-- Knowledge sources (workers/sub-agents registry)
+CREATE TABLE IF NOT EXISTS knowledge_sources (
+    id              BIGSERIAL PRIMARY KEY,
+    source_key      VARCHAR(180) NOT NULL UNIQUE,
+    source_type     VARCHAR(40)  NOT NULL DEFAULT 'mixed', -- rss|api|social|gov|whatsapp|manual|mixed
+    label           VARCHAR(220),
+    url             TEXT,
+    is_active       BOOLEAN      DEFAULT TRUE,
+    metadata        JSONB        DEFAULT '{}'::jsonb,
+    last_fetch_at   TIMESTAMP,
+    created_at      TIMESTAMP    DEFAULT NOW(),
+    updated_at      TIMESTAMP    DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_active ON knowledge_sources(is_active);
+CREATE INDEX IF NOT EXISTS idx_knowledge_sources_type ON knowledge_sources(source_type);
+
+-- Normalized knowledge items
+CREATE TABLE IF NOT EXISTS knowledge_items (
+    id              BIGSERIAL PRIMARY KEY,
+    source_id       BIGINT       NOT NULL REFERENCES knowledge_sources(id) ON DELETE CASCADE,
+    external_id     VARCHAR(220) NOT NULL,
+    domain          VARCHAR(80)  NOT NULL DEFAULT 'general',
+    title           TEXT         NOT NULL,
+    summary         TEXT,
+    body            TEXT,
+    url             TEXT,
+    location        VARCHAR(180),
+    tags            TEXT[]       DEFAULT '{}',
+    lang            VARCHAR(12)  DEFAULT 'fr',
+    country         VARCHAR(10)  DEFAULT 'BF',
+    published_at    TIMESTAMP,
+    valid_until     TIMESTAMP,
+    score           NUMERIC(6,3) DEFAULT 0,
+    meta            JSONB        DEFAULT '{}'::jsonb,
+    fetched_at      TIMESTAMP    DEFAULT NOW(),
+    created_at      TIMESTAMP    DEFAULT NOW(),
+    updated_at      TIMESTAMP    DEFAULT NOW(),
+    UNIQUE(source_id, external_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_items_domain ON knowledge_items(domain);
+CREATE INDEX IF NOT EXISTS idx_knowledge_items_country ON knowledge_items(country);
+CREATE INDEX IF NOT EXISTS idx_knowledge_items_published ON knowledge_items(published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_knowledge_items_updated ON knowledge_items(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_knowledge_items_tags_gin ON knowledge_items USING GIN(tags);
+
+-- Model call telemetry
+CREATE TABLE IF NOT EXISTS model_call_logs (
+    id                  BIGSERIAL PRIMARY KEY,
+    phone               VARCHAR(30),
+    chat_id             VARCHAR(120),
+    capability          VARCHAR(40) NOT NULL,
+    model_id            VARCHAR(160) NOT NULL,
+    plan                VARCHAR(20)  DEFAULT 'free',
+    attempt_index       INTEGER      DEFAULT 0,
+    success             BOOLEAN      DEFAULT TRUE,
+    latency_ms          INTEGER      DEFAULT 0,
+    estimated_cost_usd  NUMERIC(14, 8),
+    error_code          VARCHAR(60),
+    error_message       TEXT,
+    meta                JSONB,
+    created_at          TIMESTAMP    DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_model_logs_created ON model_call_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_model_logs_model ON model_call_logs(model_id);
+CREATE INDEX IF NOT EXISTS idx_model_logs_capability ON model_call_logs(capability);
+CREATE INDEX IF NOT EXISTS idx_model_logs_success ON model_call_logs(success);
+CREATE INDEX IF NOT EXISTS idx_model_logs_phone ON model_call_logs(phone);
 `;
 
 function runMigrations(pool, callback) {

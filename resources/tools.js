@@ -28,6 +28,31 @@ module.exports = [
     {
         type: 'function',
         function: {
+            name: 'getBurkinaKnowledge',
+            description: 'Query centralized Burkina Faso knowledge (institutions, sectors, transport, health, mining, sports, culture, economy, governance). Use for contextual facts and local ecosystem understanding.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    query: {
+                        type: 'string',
+                        description: 'Natural language query, e.g. "leading transport companies in Burkina Faso"'
+                    },
+                    domain: {
+                        type: 'string',
+                        enum: ['governance', 'transport', 'health', 'education', 'mines', 'industry', 'sports', 'culture', 'economy', 'security', 'general'],
+                        description: 'Optional domain filter'
+                    },
+                    limit: {
+                        type: 'integer',
+                        description: 'Optional number of entries to return (default 5, max 20)'
+                    }
+                }
+            }
+        }
+    },
+    {
+        type: 'function',
+        function: {
             name: 'webSearch',
             description: 'Search the web for current information, facts, or anything that may have changed recently. Use when you need up-to-date information.',
             parameters: {

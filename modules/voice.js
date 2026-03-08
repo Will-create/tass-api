@@ -25,9 +25,14 @@ TassVoiceProcessor.prototype._downloadBuffer = function(url, callback) {
 };
 
 // Transcribe a voice message URL → text
-TassVoiceProcessor.prototype.transcribe = function(mediaUrl, ext, callback) {
+TassVoiceProcessor.prototype.transcribe = function(mediaUrl, ext, opts, callback) {
     var self = this;
     var ai   = MODULE('deepinfra');
+    if (typeof opts === 'function') {
+        callback = opts;
+        opts = {};
+    }
+    opts = opts || {};
 
     console.log('[Voice] Downloading audio:', mediaUrl);
 
@@ -39,7 +44,11 @@ TassVoiceProcessor.prototype.transcribe = function(mediaUrl, ext, callback) {
 
         console.log('[Voice] Transcribing audio, size:', buffer.length);
 
-        ai.transcribe(buffer, ext || 'ogg', function(err, text) {
+        ai.transcribe(buffer, ext || 'ogg', {
+            plan: opts.plan || 'free',
+            phone: opts.phone || null,
+            chatId: opts.chatId || null
+        }, function(err, text) {
             if (err) {
                 console.error('[Voice] Transcription error:', err.message);
                 return callback(err);
@@ -51,13 +60,22 @@ TassVoiceProcessor.prototype.transcribe = function(mediaUrl, ext, callback) {
 };
 
 // Generate TTS audio from text and return playable URL/data URI
-TassVoiceProcessor.prototype.synthesize = function(text, lang, callback) {
+TassVoiceProcessor.prototype.synthesize = function(text, lang, opts, callback) {
     var ai = MODULE('deepinfra');
+    if (typeof opts === 'function') {
+        callback = opts;
+        opts = {};
+    }
+    opts = opts || {};
 
     // Truncate very long responses for TTS
     var ttsText = text.length > 1000 ? text.substring(0, 1000) + '...' : text;
 
-    ai.synthesize(ttsText, lang, function(err, audioBuffer, format) {
+    ai.synthesize(ttsText, lang, {
+        plan: opts.plan || 'free',
+        phone: opts.phone || null,
+        chatId: opts.chatId || null
+    }, function(err, audioBuffer, format) {
         if (err) {
             console.error('[Voice] TTS error:', err.message);
             return callback(err);

@@ -33,7 +33,8 @@ TassCore.prototype._modules = function() {
         mediajobs : MODULE('mediajobs'),
         lang      : MODULE('language'),
         orch      : MODULE('orchestrator'),
-        zapwize   : MODULE('zapwize')
+        zapwize   : MODULE('zapwize'),
+        contacts  : MODULE('contacts')
     };
 };
 
@@ -60,6 +61,12 @@ TassCore.prototype.process = function(payload, callback) {
     }
 
     console.log('[Core] Processing message from:', msg.phone, 'type:', msg.type, 'group:', msg.isGroup);
+
+    if (m.contacts && typeof m.contacts.captureFromMessage === 'function') {
+        m.contacts.captureFromMessage(msg, function(err) {
+            if (err) console.error('[Core] contacts capture error:', err.message);
+        });
+    }
 
     // ── 2. Load user & resolve plan/language ─────────────────────────────────
     m.memory.getOrCreateUser(msg, function(err, user) {
@@ -133,7 +140,7 @@ TassCore.prototype._processWithContext = function(msg, user, plan, lang, m, call
             }
 
             // ── 7. Media preprocessing ────────────────────────────────────────
-            self._preprocessMedia(msg, lang, m, function(err, processedMsg) {
+            self._preprocessMedia(msg, lang, plan, m, function(err, processedMsg) {
                 if (err) {
                     console.error('[Core] Media preprocess error:', err.message);
                     processedMsg = msg;
@@ -277,7 +284,10 @@ TassCore.prototype._runModelLoop = function(msg, systemPrompt, history, ctx, m, 
             messages    : msgs,
             tools       : TOOLS,
             toolChoice  : 'auto',
-            maxTokens   : 1024
+            maxTokens   : 1024,
+            plan        : ctx.plan || 'free',
+            phone       : ctx.phone || null,
+            chatId      : ctx.chatId || null
         }, function(err, data) {
             if (err) return callback(err);
 
@@ -330,12 +340,12 @@ TassCore.prototype._runModelLoop = function(msg, systemPrompt, history, ctx, m, 
 
 // ─── Media Preprocessing ─────────────────────────────────────────────────────
 
-TassCore.prototype._preprocessMedia = function(msg, lang, m, callback) {
+TassCore.prototype._preprocessMedia = function(msg, lang, plan, m, callback) {
     var self = this;
 
     if (msg.type === 'voice') {
         var startTime = Date.now();
-        m.voice.transcribe(msg.media.url, msg.media.ext, function(err, text) {
+        m.voice.transcribe(msg.media.url, msg.media.ext, { plan: plan || 'free', phone: msg.phone, chatId: msg.chatId }, function(err, text) {
             if (err) return callback(err, msg);
             var durationSec = (Date.now() - startTime) / 1000;
             m.memory.incrementUsage(msg.phone, 'voiceSec', Math.ceil(durationSec), function() {});
@@ -351,7 +361,11 @@ TassCore.prototype._preprocessMedia = function(msg, lang, m, callback) {
     if (msg.type === 'image') {
         var systemPrompt = PROMPT.build(lang);
         var userPrompt   = msg.text || (lang === 'en' ? 'Describe this image.' : 'Décris cette image.');
-        m.image.analyze(msg.media.url, msg.media.mimeType, userPrompt, systemPrompt, function(err, description) {
+        m.image.analyze(msg.media.url, msg.media.mimeType, userPrompt, systemPrompt, {
+            plan: plan || 'free',
+            phone: msg.phone || null,
+            chatId: msg.chatId || null
+        }, function(err, description) {
             if (err) return callback(err, msg);
             msg._imageDescription = description;
             msg._fullUserContent = '[Image sent by user. Vision analysis]: ' + description +
@@ -378,6 +392,9 @@ TassCore.prototype._preprocessMedia = function(msg, lang, m, callback) {
             mediaUrl: msg.media && msg.media.url,
             userPrompt: videoPrompt,
             lang: lang,
+            plan: plan || 'free',
+            phone: msg.phone,
+            chatId: msg.chatId,
             originalText: msg.text || ''
         }, function(err, result) {
             if (finished) return;
@@ -410,7 +427,10 @@ TassCore.prototype._preprocessMedia = function(msg, lang, m, callback) {
             ext: msg.media && msg.media.ext,
             name: msg.media && msg.media.name,
             originalText: msg.text || '',
-            lang: lang
+            lang: lang,
+            plan: plan || 'free',
+            phone: msg.phone,
+            chatId: msg.chatId
         }, function(err, result) {
             if (doneDoc) return;
             doneDoc = true;
@@ -449,19 +469,34 @@ TassCore.prototype._send = function(msg, text, asVoice, m, callback) {
 
     if (asVoice) {
         // Try TTS — fall back to text if it fails
-        m.voice.synthesize(text, MODULE('language').detect(text) || 'fr', function(err, audioDataUri) {
-            if (err) {
-                console.warn('[Core] TTS failed, falling back to text:', err.message);
-                m.zapwize.sendText(msg.chatId, text, replyOpts, callback);
-                return;
-            }
-            m.zapwize.sendAudio(msg.chatId, audioDataUri, replyOpts, function(err) {
+        var sub = MODULE('subscription');
+        var resolvePlan = function(done) {
+            if (!sub || typeof sub.getUserPlan !== 'function') return done('free');
+            sub.getUserPlan(msg.phone, function(err, data) {
+                if (err) return done('free');
+                done((data && data.plan) ? data.plan : 'free');
+            });
+        };
+
+        resolvePlan(function(plan) {
+            m.voice.synthesize(text, MODULE('language').detect(text) || 'fr', {
+                plan: plan,
+                phone: msg.phone,
+                chatId: msg.chatId
+            }, function(err, audioDataUri) {
                 if (err) {
-                    // Fallback to text
+                    console.warn('[Core] TTS failed, falling back to text:', err.message);
                     m.zapwize.sendText(msg.chatId, text, replyOpts, callback);
-                } else {
-                    callback(null);
+                    return;
                 }
+                m.zapwize.sendAudio(msg.chatId, audioDataUri, replyOpts, function(err2) {
+                    if (err2) {
+                        // Fallback to text
+                        m.zapwize.sendText(msg.chatId, text, replyOpts, callback);
+                    } else {
+                        callback(null);
+                    }
+                });
             });
         });
         return;

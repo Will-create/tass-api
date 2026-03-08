@@ -1,0 +1,64 @@
+[
+  {
+    "enabled": true,
+    "sourceKey": "gov.sig.bf",
+    "sourceType": "gov",
+    "label": "Service d'Information du Gouvernement (SIG)",
+    "transport": "rss",
+    "url": "https://www.sig.gov.bf/feed/",
+    "domain": "governance",
+    "country": "BF",
+    "lang": "fr",
+    "tags": ["gouvernement", "officiel", "burkina-faso"]
+  },
+  {
+    "enabled": true,
+    "sourceKey": "news.rtb.bf",
+    "sourceType": "news",
+    "label": "RTB",
+    "transport": "rss",
+    "url": "https://www.rtb.bf/feed/",
+    "domain": "general",
+    "country": "BF",
+    "lang": "fr",
+    "tags": ["media", "actualites", "burkina-faso"]
+  },
+  {
+    "enabled": true,
+    "sourceKey": "news.burkina24",
+    "sourceType": "news",
+    "label": "Burkina24",
+    "transport": "rss",
+    "url": "https://burkina24.com/feed/",
+    "domain": "general",
+    "country": "BF",
+    "lang": "fr",
+    "tags": ["media", "actualites", "burkina-faso"]
+  },
+  {
+    "enabled": false,
+    "sourceKey": "social.facebook.public",
+    "sourceType": "social",
+    "label": "Facebook Public Signals",
+    "transport": "json",
+    "url": "https://example.com/facebook-public-feed.json",
+    "jsonRootPath": "items",
+    "domain": "social",
+    "country": "BF",
+    "lang": "fr",
+    "tags": ["social", "facebook", "public"]
+  },
+  {
+    "enabled": false,
+    "sourceKey": "whatsapp.channels.public",
+    "sourceType": "public_whatsapp",
+    "label": "WhatsApp Public Channels",
+    "transport": "json",
+    "url": "https://example.com/whatsapp-channels-feed.json",
+    "jsonRootPath": "items",
+    "domain": "public_channels",
+    "country": "BF",
+    "lang": "fr",
+    "tags": ["whatsapp", "channels", "public"]
+  }
+]

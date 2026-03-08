@@ -1,0 +1,142 @@
+[
+  {
+    "domain": "governance",
+    "title": "Presidence du Faso",
+    "summary": "Institution de la magistrature supreme de l'Etat burkinabe.",
+    "url": "https://www.presidencedufaso.bf/",
+    "tags": ["institution", "gouvernance", "etat"]
+  },
+  {
+    "domain": "governance",
+    "title": "Primature du Burkina Faso",
+    "summary": "Coordination de l'action gouvernementale et suivi des politiques publiques.",
+    "url": "https://www.primature.gov.bf/",
+    "tags": ["institution", "gouvernement", "public"]
+  },
+  {
+    "domain": "governance",
+    "title": "Assemblee Legislative de Transition (ALT)",
+    "summary": "Organe legislatif de transition du Burkina Faso.",
+    "url": "https://www.alt.gov.bf/",
+    "tags": ["institution", "legislatif", "lois"]
+  },
+  {
+    "domain": "transport",
+    "title": "SOTRACO",
+    "summary": "Societe de transport en commun urbain a Ouagadougou.",
+    "url": "https://www.sotraco.bf/",
+    "tags": ["transport", "bus", "ouagadougou"]
+  },
+  {
+    "domain": "aviation",
+    "title": "Air Burkina",
+    "summary": "Compagnie aerienne nationale du Burkina Faso.",
+    "url": "https://www.airburkina.com/",
+    "tags": ["transport", "aviation", "voyage"]
+  },
+  {
+    "domain": "health",
+    "title": "Ministere de la Sante",
+    "summary": "Pilotage de la politique sanitaire nationale.",
+    "url": "https://www.sante.gov.bf/",
+    "tags": ["sante", "ministere", "public"]
+  },
+  {
+    "domain": "education",
+    "title": "Ministere de l'Education nationale",
+    "summary": "Politique educative nationale et gestion du systeme scolaire.",
+    "url": "https://www.education.gov.bf/",
+    "tags": ["education", "ecole", "ministere"]
+  },
+  {
+    "domain": "higher_education",
+    "title": "Universite Joseph Ki-Zerbo",
+    "summary": "Principale universite publique a Ouagadougou.",
+    "url": "https://www.ujkz.bf/",
+    "tags": ["universite", "recherche", "formation"]
+  },
+  {
+    "domain": "higher_education",
+    "title": "Universite Nazi BONI",
+    "summary": "Universite publique majeure basee a Bobo-Dioulasso.",
+    "url": "https://www.univ-bobo.bf/",
+    "tags": ["universite", "bobo", "formation"]
+  },
+  {
+    "domain": "mines",
+    "title": "Ministere de l'Energie, des Mines et des Carrieres",
+    "summary": "Supervision des politiques minieres et energetiques.",
+    "url": "https://www.memc.gov.bf/",
+    "tags": ["mines", "energie", "industrie"]
+  },
+  {
+    "domain": "industry",
+    "title": "Chambre de Commerce et d'Industrie du Burkina Faso",
+    "summary": "Appui aux entreprises, commerce et developpement economique.",
+    "url": "https://www.cci.bf/",
+    "tags": ["industrie", "commerce", "entreprises"]
+  },
+  {
+    "domain": "finance",
+    "title": "BCEAO - Agence nationale Burkina Faso",
+    "summary": "Institution monetaire de l'UEMOA pour la stabilite financiere.",
+    "url": "https://www.bceao.int/",
+    "tags": ["finance", "monnaie", "xof"]
+  },
+  {
+    "domain": "telecom",
+    "title": "ARCEP Burkina Faso",
+    "summary": "Regulation des communications electroniques et des postes.",
+    "url": "https://www.arcep.bf/",
+    "tags": ["telecom", "regulation", "internet"]
+  },
+  {
+    "domain": "energy",
+    "title": "SONABEL",
+    "summary": "Societe nationale d'electricite du Burkina Faso.",
+    "url": "https://www.sonabel.bf/",
+    "tags": ["electricite", "energie", "service-public"]
+  },
+  {
+    "domain": "water",
+    "title": "ONEA",
+    "summary": "Office national de l'eau et de l'assainissement.",
+    "url": "https://www.onea-bf.com/",
+    "tags": ["eau", "assainissement", "service-public"]
+  },
+  {
+    "domain": "sports",
+    "title": "Federation Burkinabe de Football (FBF)",
+    "summary": "Organe national de gestion du football burkinabe.",
+    "url": "https://www.fbf.bf/",
+    "tags": ["football", "sports", "federation"]
+  },
+  {
+    "domain": "culture",
+    "title": "FESPACO",
+    "summary": "Festival panafricain du cinema et de la television de Ouagadougou.",
+    "url": "https://fespaco.org/",
+    "tags": ["culture", "cinema", "festival"]
+  },
+  {
+    "domain": "media",
+    "title": "RTB",
+    "summary": "Radiodiffusion Television du Burkina, media public national.",
+    "url": "https://www.rtb.bf/",
+    "tags": ["media", "actualites", "public"]
+  },
+  {
+    "domain": "security",
+    "title": "Ministere de la Defense et des Anciens Combattants",
+    "summary": "Coordination de la defense nationale.",
+    "url": "https://www.defense.gov.bf/",
+    "tags": ["defense", "securite", "etat"]
+  },
+  {
+    "domain": "justice",
+    "title": "Ministere de la Justice et des Droits humains",
+    "summary": "Politique judiciaire et acces au droit.",
+    "url": "https://www.justice.gov.bf/",
+    "tags": ["justice", "droits", "institutions"]
+  }
+]

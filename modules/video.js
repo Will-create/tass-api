@@ -49,9 +49,14 @@ TassVideoProcessor.prototype._cleanup = function(files) {
     });
 };
 
-TassVideoProcessor.prototype.analyze = function(mediaUrl, userPrompt, lang, callback) {
+TassVideoProcessor.prototype.analyze = function(mediaUrl, userPrompt, lang, opts, callback) {
     var self = this;
     var ai = MODULE('deepinfra');
+    if (typeof opts === 'function') {
+        callback = opts;
+        opts = {};
+    }
+    opts = opts || {};
 
     var stamp = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
     var tmpDir = os.tmpdir();
@@ -92,7 +97,11 @@ TassVideoProcessor.prototype.analyze = function(mediaUrl, userPrompt, lang, call
                     var prompt = userPrompt || (lang === 'en'
                         ? 'Describe the main scene and notable visual details from this video frame.'
                         : 'Décris la scène principale et les détails visuels importants de cette image extraite de vidéo.');
-                    ai.vision(frameBase64, 'image/jpeg', prompt, null, function(e1, text) {
+                    ai.vision(frameBase64, 'image/jpeg', prompt, null, {
+                        plan: opts.plan || 'free',
+                        phone: opts.phone || null,
+                        chatId: opts.chatId || null
+                    }, function(e1, text) {
                         if (!e1 && text) sceneText = text;
                         pending--;
                         done();
@@ -102,7 +111,11 @@ TassVideoProcessor.prototype.analyze = function(mediaUrl, userPrompt, lang, call
                 if (!audioErr && self._exists(audioFile)) {
                     pending++;
                     var audioBuffer = fs.readFileSync(audioFile);
-                    ai.transcribe(audioBuffer, 'mp3', function(e2, text2) {
+                    ai.transcribe(audioBuffer, 'mp3', {
+                        plan: opts.plan || 'free',
+                        phone: opts.phone || null,
+                        chatId: opts.chatId || null
+                    }, function(e2, text2) {
                         if (!e2 && text2) speechText = text2;
                         pending--;
                         done();

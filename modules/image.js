@@ -26,9 +26,14 @@ TassImageProcessor.prototype._downloadBase64 = function(url, callback) {
     }).on('error', callback);
 };
 
-TassImageProcessor.prototype.analyze = function(mediaUrl, mimeType, userPrompt, systemPrompt, callback) {
+TassImageProcessor.prototype.analyze = function(mediaUrl, mimeType, userPrompt, systemPrompt, opts, callback) {
     var self = this;
     var ai   = MODULE('deepinfra');
+    if (typeof opts === 'function') {
+        callback = opts;
+        opts = {};
+    }
+    opts = opts || {};
 
     console.log('[Image] Downloading image:', mediaUrl);
 
@@ -41,7 +46,7 @@ TassImageProcessor.prototype.analyze = function(mediaUrl, mimeType, userPrompt, 
         var mime = mimeType || detectedMime || 'image/jpeg';
         console.log('[Image] Analyzing image, mime:', mime);
 
-        ai.vision(base64, mime, userPrompt, systemPrompt, function(err, description) {
+        ai.vision(base64, mime, userPrompt, systemPrompt, opts, function(err, description) {
             if (err) {
                 console.error('[Image] Vision error:', err.message);
                 return callback(err);

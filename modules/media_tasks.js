@@ -23,7 +23,11 @@ TassMediaTasks.prototype._runVideo = function(payload, callback) {
     if (!video || typeof video.analyze !== 'function') {
         return callback(new Error('Video processor unavailable'));
     }
-    video.analyze(payload.mediaUrl, payload.userPrompt, payload.lang || 'fr', function(err, summary) {
+    video.analyze(payload.mediaUrl, payload.userPrompt, payload.lang || 'fr', {
+        plan: payload.plan || 'free',
+        phone: payload.phone || null,
+        chatId: payload.chatId || null
+    }, function(err, summary) {
         if (err) return callback(err);
         callback(null, {
             summary: summary || '',
@@ -41,7 +45,11 @@ TassMediaTasks.prototype._runDocument = function(payload, callback) {
 
     var lang = payload.lang || 'fr';
     var prompt = PROMPT.build(lang);
-    doc.summarize(payload.mediaUrl, payload.ext, payload.originalText, lang, prompt, function(err, summary) {
+    doc.summarize(payload.mediaUrl, payload.ext, payload.originalText, lang, prompt, {
+        plan: payload.plan || 'free',
+        phone: payload.phone || null,
+        chatId: payload.chatId || null
+    }, function(err, summary) {
         if (err) return callback(err);
         callback(null, {
             summary: summary || '',

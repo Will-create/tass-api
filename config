@@ -25,13 +25,29 @@ media_store_ttl_seconds : 3600
 deepinfra_api_key       : 5MGVir97KTPAxaR3vdkT8vVVioD80M5a
 deepinfra_base_url      : https://api.deepinfra.com/v1/openai
 deepinfra_model         : meta-llama/Meta-Llama-3-8B-Instruct
-deepinfra_vision_model  : openbmb/MiniCPM-V-2_6
+deepinfra_vision_model  : Qwen/Qwen3-VL-235B-A22B-Instruct
 deepinfra_asr_model     : openai/whisper-large-v3
 deepinfra_tts_model     : hexgrad/Kokoro-82M
 deepinfra_image_model   : black-forest-labs/FLUX-1-schnell
+model_policy_enabled    : true
+model_policy_prefer_tool_models : true
+model_policy_chat_free_models : Qwen/Qwen3-235B-A22B-Instruct-2507,zai-org/GLM-4.7-Flash,meta-llama/Meta-Llama-3-8B-Instruct
+model_policy_chat_pro_models : Qwen/Qwen3-Max-Thinking,MiniMaxAI/MiniMax-M2.5,moonshotai/Kimi-K2.5,zai-org/GLM-4.7-Flash,meta-llama/Meta-Llama-3-8B-Instruct
+model_policy_asr_free_models : openai/whisper-large-v3-turbo,openai/whisper-large-v3
+model_policy_asr_pro_models : openai/whisper-large-v3,openai/whisper-large-v3-turbo
+model_policy_tts_free_models : ResembleAI/chatterbox-turbo,hexgrad/Kokoro-82M
+model_policy_tts_pro_models : Zyphra/Zonos-v0.1-hybrid,ResembleAI/chatterbox-turbo,hexgrad/Kokoro-82M
+model_policy_image_free_models : black-forest-labs/FLUX-2-klein-4b,black-forest-labs/FLUX-1-schnell
+model_policy_image_pro_models : black-forest-labs/FLUX-2-klein-9b,black-forest-labs/FLUX-2-klein-4b,black-forest-labs/FLUX-1-schnell
+model_policy_vision_free_models : Qwen/Qwen3-VL-235B-A22B-Instruct,PaddlePaddle/PaddleOCR-VL-0.9B
+model_policy_vision_pro_models : Qwen/Qwen3-VL-235B-A22B-Instruct,PaddlePaddle/PaddleOCR-VL-0.9B
+model_policy_ocr_free_models : PaddlePaddle/PaddleOCR-VL-0.9B,Qwen/Qwen3-VL-235B-A22B-Instruct
+model_policy_ocr_pro_models : PaddlePaddle/PaddleOCR-VL-0.9B,Qwen/Qwen3-VL-235B-A22B-Instruct
+model_metrics_enabled   : true
 
 zapwize_api_token       : ZPW_08c9dbee8fc8413f2cea
 zapwize_api_url         : https://api.zapwize.com/v1
+zapwize_group_action_base : /whatsapp/group
 zapwize_webhook_secret  :
 webhook_timestamp_tolerance_sec : 300
 respond_to_status_messages : false
@@ -88,7 +104,20 @@ rate_limit_max_req      : 30
 
 # News
 news_refresh_interval   : 1800000
-news_puppeteer_enabled  : true
+news_puppeteer_enabled  : false
+knowledge_enabled       : true
+knowledge_tool_enabled  : true
+knowledge_worker_enabled : true
+knowledge_refresh_interval : 900000
+knowledge_ingest_news_limit : 250
+knowledge_connectors_enabled : true
+knowledge_connectors_interval_ms : 600000
+knowledge_connectors_startup_delay_ms : 20000
+knowledge_queue_mode    : inline
+knowledge_queue_name    : tass-knowledge-jobs
+knowledge_worker_concurrency : 2
+knowledge_job_worker_enabled : false
+knowledge_job_timeout_ms : 120000
 shortener_base_url      :
 reuse_payment_links     : true
 marketing_enabled       : false
@@ -106,5 +135,8 @@ community_winner_cooldown_days : 30
 community_upload_max_mb : 10
 community_upload_video_max_sec : 45
 community_admin_token   :
+contacts_sync_enabled   : true
+contacts_sync_interval_ms : 43200000
+contacts_sync_startup_delay_ms : 30000
 ligdicash_apikey      : 1EB4KVDIULI2ELGD0
 ligdicash_apisecret   : eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpZF9hcHAiOiIxNTIxMSIsImlkX2Fib25uZSI6NjM0MjYsImRhdGVjcmVhdGlvbl9hcHAiOiIyMDI0LTA0LTE2IDIxOjE2OjEzIn0.PU2zN9WWCloMhIjrQKybJyFq_fpAThtdWlwIBltElu0

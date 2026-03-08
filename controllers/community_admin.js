@@ -11,6 +11,9 @@ exports.install = function() {
     ROUTE('POST /admin/community/submissions/{id}/reject/', action_submission_reject, [], 1024 * 20);
     ROUTE('GET /admin/community/members/', action_members);
     ROUTE('GET /admin/community/analytics/', action_analytics);
+    ROUTE('GET /admin/community/contacts/', action_contacts);
+    ROUTE('POST /admin/community/contacts/sync/', action_contacts_sync, [], 1024 * 20);
+    ROUTE('GET /admin/community/model-metrics/', action_model_metrics);
 };
 
 function esc(s) {
@@ -29,7 +32,7 @@ function toInt(v, fallback) {
 
 function panelPage(title, session, bodyHtml) {
     var nav = session ?
-        '<nav><a href="/admin/community/">Dashboard</a><a href="/admin/community/submissions/">Moderation</a><a href="/admin/community/members/">Members</a><a href="/admin/community/analytics/">Analytics</a><a href="/admin/logout/">Logout</a></nav>' :
+        '<nav><a href="/admin/community/">Dashboard</a><a href="/admin/community/submissions/">Moderation</a><a href="/admin/community/members/">Members</a><a href="/admin/community/analytics/">Analytics</a><a href="/admin/community/contacts/">Contacts</a><a href="/admin/community/model-metrics/">Models</a><a href="/admin/logout/">Logout</a></nav>' :
         '';
 
     return '<!doctype html><html><head><meta charset="utf-8" />' +
@@ -323,5 +326,307 @@ function action_analytics() {
             '</div>';
 
         ctrl.content(panelPage('Community Analytics', session, html), 'text/html');
+    });
+}
+
+function action_contacts() {
+    var ctrl = this;
+    var session = requireAdmin(ctrl);
+    if (!session) return;
+
+    var q = ctrl.query || {};
+    var limit = Math.min(Math.max(toInt(q.limit, 100), 1), 300);
+    var offset = Math.max(toInt(q.offset, 0), 0);
+    var search = q.q ? String(q.q).trim() : '';
+    var source = q.source ? String(q.source).trim() : 'all';
+    var status = q.status ? String(q.status).trim() : '';
+    var contacts = MODULE('contacts');
+
+    contacts.adminStats(function(errStats, stats) {
+        if (errStats) {
+            ctrl.content(panelPage('Contacts', session,
+                '<h1>Contacts</h1><p class="badtxt">Unable to load contact stats: ' + esc(errStats.message) + '</p>'), 'text/html');
+            return;
+        }
+
+        contacts.adminRecentSyncs(8, function(errSyncs, syncs) {
+            if (errSyncs) {
+                ctrl.content(panelPage('Contacts', session,
+                    '<h1>Contacts</h1><p class="badtxt">Unable to load sync logs: ' + esc(errSyncs.message) + '</p>'), 'text/html');
+                return;
+            }
+
+            contacts.adminListContacts({
+                limit: limit,
+                offset: offset,
+                q: search,
+                source: source
+            }, function(errRows, rows) {
+                if (errRows) {
+                    ctrl.content(panelPage('Contacts', session,
+                        '<h1>Contacts</h1><p class="badtxt">Unable to load contacts: ' + esc(errRows.message) + '</p>'), 'text/html');
+                    return;
+                }
+
+                var notice = '';
+                if (status === 'ok') notice = '<p class="oktxt">Contacts sync launched successfully.</p>';
+                if (status === 'err') notice = '<p class="badtxt">Contacts sync failed. Check logs below.</p>';
+
+                var filters = '' +
+                    '<form method="get" action="/admin/community/contacts/" class="row" style="margin:10px 0 12px">' +
+                    '<input type="text" name="q" value="' + esc(search) + '" placeholder="Search phone or name" style="max-width:280px" />' +
+                    '<select name="source" style="max-width:240px">' +
+                    '<option value="all"' + (source === 'all' ? ' selected' : '') + '>All sources</option>' +
+                    '<option value="webhook_direct_sender"' + (source === 'webhook_direct_sender' ? ' selected' : '') + '>Direct sender</option>' +
+                    '<option value="webhook_group_sender"' + (source === 'webhook_group_sender' ? ' selected' : '') + '>Group sender</option>' +
+                    '<option value="webhook_group_member"' + (source === 'webhook_group_member' ? ' selected' : '') + '>Group member (webhook)</option>' +
+                    '<option value="webhook_shared_contact"' + (source === 'webhook_shared_contact' ? ' selected' : '') + '>Shared contact</option>' +
+                    '<option value="zapwize_group_sync"' + (source === 'zapwize_group_sync' ? ' selected' : '') + '>Zapwize sync</option>' +
+                    '</select>' +
+                    '<button type="submit">Filter</button>' +
+                    '</form>';
+
+                var syncButton = '' +
+                    '<form method="post" action="/admin/community/contacts/sync/" style="margin:10px 0 14px">' +
+                    '<label>Optional group chat IDs (comma or newline separated)</label>' +
+                    '<textarea name="group_ids" placeholder="1203630xxxx@g.us&#10;1203630yyyy@g.us"></textarea>' +
+                    '<button type="submit">Sync Group Members From Zapwize</button>' +
+                    '</form>';
+
+                var cards = '' +
+                    '<div class="grid">' +
+                    '<div class="metric"><span class="muted">Total Contacts</span><b>' + esc(stats.contacts_total || 0) + '</b></div>' +
+                    '<div class="metric"><span class="muted">Message Senders</span><b>' + esc(stats.senders_total || 0) + '</b></div>' +
+                    '<div class="metric"><span class="muted">Group Members</span><b>' + esc(stats.group_members_total || 0) + '</b></div>' +
+                    '<div class="metric"><span class="muted">Membership Links</span><b>' + esc(stats.memberships_total || 0) + '</b></div>' +
+                    '</div>' +
+                    '<p class="note" style="margin-top:12px">Sync runs in last 7 days: <b>' + esc(stats.sync_runs_7d || 0) + '</b>.</p>';
+
+                var table = '<div class="table-wrap"><table><thead><tr>' +
+                    '<th>Phone</th><th>Name</th><th>Source</th><th>Sender Msgs</th><th>Groups</th><th>Last Message</th><th>Last Seen</th>' +
+                    '</tr></thead><tbody>';
+                if (!rows.length) table += '<tr><td colspan="7" class="muted">No contacts captured yet.</td></tr>';
+                for (var i = 0; i < rows.length; i++) {
+                    var r = rows[i];
+                    table += '<tr>' +
+                        '<td>' + esc(r.phone) + '</td>' +
+                        '<td>' + esc(r.pushname || '-') + '</td>' +
+                        '<td><span class="tag">' + esc(r.last_source || '-') + '</span></td>' +
+                        '<td>' + esc(r.from_message_count || 0) + '</td>' +
+                        '<td>' + esc(r.group_count || 0) + '</td>' +
+                        '<td>' + esc(r.last_message_at || '-') + '</td>' +
+                        '<td>' + esc(r.last_seen_at || '-') + '</td>' +
+                        '</tr>';
+                }
+                table += '</tbody></table></div>';
+
+                var syncTable = '<div class="table-wrap" style="margin-top:14px"><table><thead><tr>' +
+                    '<th>When</th><th>Trigger</th><th>Status</th><th>Groups</th><th>Members</th><th>Upserts</th><th>Error</th>' +
+                    '</tr></thead><tbody>';
+                if (!syncs.length) syncTable += '<tr><td colspan="7" class="muted">No sync history yet.</td></tr>';
+                for (var j = 0; j < syncs.length; j++) {
+                    var s = syncs[j];
+                    var cls = s.status === 'success' ? 'ok' : (s.status === 'error' ? 'bad' : '');
+                    syncTable += '<tr>' +
+                        '<td>' + esc(s.created_at || '') + '</td>' +
+                        '<td>' + esc(s.trigger_type || '-') + '</td>' +
+                        '<td><span class="tag ' + cls + '">' + esc(s.status || '-') + '</span></td>' +
+                        '<td>' + esc(s.groups_scanned || 0) + '</td>' +
+                        '<td>' + esc(s.members_seen || 0) + '</td>' +
+                        '<td>' + esc(s.contacts_upserted || 0) + '</td>' +
+                        '<td>' + esc((s.error_message || '').substring(0, 140)) + '</td>' +
+                        '</tr>';
+                }
+                syncTable += '</tbody></table></div>';
+
+                var html = '' +
+                    '<h1>Contacts</h1>' +
+                    '<p class="sub">Capture and track all reachable contacts from direct chats and groups where the bot is present.</p>' +
+                    notice + cards + syncButton + filters + table + syncTable;
+
+                ctrl.content(panelPage('Contacts', session, html), 'text/html');
+            });
+        });
+    });
+}
+
+function action_contacts_sync() {
+    var ctrl = this;
+    var session = requireAdmin(ctrl);
+    if (!session) return;
+
+    var contacts = MODULE('contacts');
+    var body = ctrl.body || {};
+    var raw = String(body.group_ids || '').trim();
+    var groupIds = [];
+    if (raw) {
+        var parts = raw.split(/[\n,\s]+/);
+        for (var i = 0; i < parts.length; i++) {
+            var x = String(parts[i] || '').trim();
+            if (!x) continue;
+            groupIds.push(x);
+        }
+    }
+
+    contacts.syncFromZapwizeGroups({
+        triggerType: 'manual_admin',
+        groupIds: groupIds
+    }, function(err) {
+        if (err) {
+            ctrl.redirect('/admin/community/contacts/?status=err');
+            return;
+        }
+        ctrl.redirect('/admin/community/contacts/?status=ok');
+    });
+}
+
+function action_model_metrics() {
+    var ctrl = this;
+    var session = requireAdmin(ctrl);
+    if (!session) return;
+
+    var q = ctrl.query || {};
+    var capability = String(q.capability || '').trim();
+    var plan = String(q.plan || '').trim().toLowerCase();
+    var model = String(q.model || '').trim();
+    var dateFrom = String(q.date_from || '').trim();
+    var dateTo = String(q.date_to || '').trim();
+    var topLimit = Math.min(Math.max(toInt(q.top_limit, 20), 1), 100);
+    var failLimit = Math.min(Math.max(toInt(q.fail_limit, 30), 1), 200);
+    var filters = {
+        capability: capability,
+        plan: plan,
+        model: model,
+        dateFrom: dateFrom,
+        dateTo: dateTo
+    };
+    var mm = MODULE('modelmetrics');
+
+    if (!mm) {
+        ctrl.content(panelPage('Model Metrics', session,
+            '<h1>Model Metrics</h1><p class="badtxt">Model metrics module unavailable.</p>'), 'text/html');
+        return;
+    }
+
+    mm.adminOverview(filters, function(errOverview, overview) {
+        if (errOverview) {
+            ctrl.content(panelPage('Model Metrics', session,
+                '<h1>Model Metrics</h1><p class="badtxt">Unable to load overview: ' + esc(errOverview.message) + '</p>'), 'text/html');
+            return;
+        }
+
+        mm.adminTopModels(topLimit, filters, function(errTop, topRows) {
+            if (errTop) {
+                ctrl.content(panelPage('Model Metrics', session,
+                    '<h1>Model Metrics</h1><p class="badtxt">Unable to load model stats: ' + esc(errTop.message) + '</p>'), 'text/html');
+                return;
+            }
+
+            mm.adminRecentFailures(failLimit, filters, function(errFail, failRows) {
+                if (errFail) {
+                    ctrl.content(panelPage('Model Metrics', session,
+                        '<h1>Model Metrics</h1><p class="badtxt">Unable to load failures: ' + esc(errFail.message) + '</p>'), 'text/html');
+                    return;
+                }
+
+                var total = parseInt(overview.total_calls || 0, 10) || 0;
+                var ok = parseInt(overview.success_calls || 0, 10) || 0;
+                var fail = parseInt(overview.failed_calls || 0, 10) || 0;
+                var fallbackCalls = parseInt(overview.fallback_calls || 0, 10) || 0;
+                var successRate = total > 0 ? ((ok / total) * 100).toFixed(1) : '0.0';
+                var fallbackRate = total > 0 ? ((fallbackCalls / total) * 100).toFixed(1) : '0.0';
+
+                var cards = '' +
+                    '<div class="grid">' +
+                    '<div class="metric"><span class="muted">Total Calls</span><b>' + esc(total) + '</b></div>' +
+                    '<div class="metric"><span class="muted">Success Rate</span><b>' + esc(successRate) + '%</b></div>' +
+                    '<div class="metric"><span class="muted">Fallback Rate</span><b>' + esc(fallbackRate) + '%</b></div>' +
+                    '<div class="metric"><span class="muted">Avg Latency</span><b>' + esc(overview.avg_latency_ms || 0) + 'ms</b></div>' +
+                    '<div class="metric"><span class="muted">Failures</span><b>' + esc(fail) + '</b></div>' +
+                    '<div class="metric"><span class="muted">Filtered Cost</span><b>$' + esc(overview.cost_total || 0) + '</b></div>' +
+                    '<div class="metric"><span class="muted">Fallback Calls</span><b>' + esc(fallbackCalls) + '</b></div>' +
+                    '</div>';
+
+                var capabilityOptions = ['chat', 'asr', 'tts', 'vision', 'ocr', 'image_gen'];
+                var capHtml = '<option value="">All capabilities</option>';
+                for (var c = 0; c < capabilityOptions.length; c++) {
+                    var cap = capabilityOptions[c];
+                    capHtml += '<option value="' + esc(cap) + '"' + (capability === cap ? ' selected' : '') + '>' + esc(cap) + '</option>';
+                }
+
+                var filtersBox = '' +
+                    '<form method="get" action="/admin/community/model-metrics/" style="margin:10px 0 14px">' +
+                    '<div class="row">' +
+                    '<div style="min-width:180px;flex:1"><label>Capability</label><select name="capability">' + capHtml + '</select></div>' +
+                    '<div style="min-width:140px;flex:1"><label>Plan</label><select name="plan">' +
+                    '<option value="">All plans</option>' +
+                    '<option value="free"' + (plan === 'free' ? ' selected' : '') + '>free</option>' +
+                    '<option value="pro"' + (plan === 'pro' ? ' selected' : '') + '>pro</option>' +
+                    '</select></div>' +
+                    '<div style="min-width:180px;flex:1"><label>Model contains</label><input type="text" name="model" value="' + esc(model) + '" placeholder="Qwen / FLUX / whisper..." /></div>' +
+                    '<div style="min-width:170px;flex:1"><label>Date from</label><input type="date" name="date_from" value="' + esc(dateFrom) + '" /></div>' +
+                    '<div style="min-width:170px;flex:1"><label>Date to</label><input type="date" name="date_to" value="' + esc(dateTo) + '" /></div>' +
+                    '</div>' +
+                    '<div class="row" style="margin-top:8px">' +
+                    '<div style="min-width:130px"><label>Top Models Limit</label><input type="number" name="top_limit" min="1" max="100" value="' + esc(topLimit) + '" /></div>' +
+                    '<div style="min-width:130px"><label>Failures Limit</label><input type="number" name="fail_limit" min="1" max="200" value="' + esc(failLimit) + '" /></div>' +
+                    '<div style="display:flex;align-items:flex-end;gap:8px">' +
+                    '<button type="submit">Apply Filters</button>' +
+                    '<a href="/admin/community/model-metrics/" style="display:inline-block;padding:8px 12px;border-radius:10px;background:#eef3ff;border:1px solid #cfdcf5;color:#0d2a5b;text-decoration:none;font-weight:700">Reset</a>' +
+                    '</div>' +
+                    '</div>' +
+                    '</form>';
+
+                var topTable = '<div class="table-wrap" style="margin-top:14px"><table><thead><tr>' +
+                    '<th>Model</th><th>Capability</th><th>Calls</th><th>Success</th><th>Fail</th><th>Avg Latency</th><th>Total Cost</th>' +
+                    '</tr></thead><tbody>';
+                if (!topRows.length) topTable += '<tr><td colspan="7" class="muted">No model logs yet.</td></tr>';
+                for (var i = 0; i < topRows.length; i++) {
+                    var r = topRows[i];
+                    topTable += '<tr>' +
+                        '<td>' + esc(r.model_id) + '</td>' +
+                        '<td><span class="tag">' + esc(r.capability) + '</span></td>' +
+                        '<td>' + esc(r.calls || 0) + '</td>' +
+                        '<td><span class="oktxt">' + esc(r.ok_calls || 0) + '</span></td>' +
+                        '<td><span class="badtxt">' + esc(r.fail_calls || 0) + '</span></td>' +
+                        '<td>' + esc(r.avg_latency_ms || 0) + 'ms</td>' +
+                        '<td>$' + esc(r.cost_total || 0) + '</td>' +
+                        '</tr>';
+                }
+                topTable += '</tbody></table></div>';
+
+                var failTable = '<div class="table-wrap" style="margin-top:14px"><table><thead><tr>' +
+                    '<th>When</th><th>Model</th><th>Capability</th><th>Plan</th><th>Attempt</th><th>Error</th><th>Message</th>' +
+                    '</tr></thead><tbody>';
+                if (!failRows.length) failTable += '<tr><td colspan="7" class="muted">No failures recorded.</td></tr>';
+                for (var j = 0; j < failRows.length; j++) {
+                    var f = failRows[j];
+                    failTable += '<tr>' +
+                        '<td>' + esc(f.created_at || '') + '</td>' +
+                        '<td>' + esc(f.model_id || '-') + '</td>' +
+                        '<td><span class="tag">' + esc(f.capability || '-') + '</span></td>' +
+                        '<td>' + esc(f.plan || '-') + '</td>' +
+                        '<td>' + esc(f.attempt_index || 0) + '</td>' +
+                        '<td><span class="tag bad">' + esc(f.error_code || '-') + '</span></td>' +
+                        '<td>' + esc((f.error_message || '').substring(0, 160)) + '</td>' +
+                        '</tr>';
+                }
+                failTable += '</tbody></table></div>';
+
+                var html = '' +
+                    '<h1>Model Metrics</h1>' +
+                    '<p class="sub">Reliability, fallback, latency, and cost telemetry across AI model calls.</p>' +
+                    filtersBox +
+                    cards +
+                    '<h1 style="margin-top:16px">Top Models</h1>' +
+                    '<p class="sub">Most-used models across capabilities.</p>' +
+                    topTable +
+                    '<h1 style="margin-top:16px">Recent Failures</h1>' +
+                    '<p class="sub">Latest failed model calls for debugging and tuning fallback policy.</p>' +
+                    failTable;
+
+                ctrl.content(panelPage('Model Metrics', session, html), 'text/html');
+            });
+        });
     });
 }

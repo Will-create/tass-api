@@ -24,6 +24,14 @@ var CITY_TIMEZONES = {
 
 function TassFunctionOrchestrator() {}
 
+function knowledgeEnabled() {
+    return String(CONF.knowledge_enabled || 'true').toLowerCase() !== 'false';
+}
+
+function knowledgeToolEnabled() {
+    return String(CONF.knowledge_tool_enabled || 'true').toLowerCase() !== 'false';
+}
+
 /*
     execute(toolName, args, context, callback)
     context: { phone, chatId, lang }
@@ -62,6 +70,9 @@ TassFunctionOrchestrator.prototype.execute = function(toolName, args, context, c
     switch (toolName) {
         case 'getBurkinaNews':
             return self._getBurkinaNews(args || {}, context, done);
+
+        case 'getBurkinaKnowledge':
+            return self._getBurkinaKnowledge(args || {}, context, done);
 
         case 'webSearch':
             return self._webSearch(args || {}, context, done);
@@ -110,6 +121,31 @@ TassFunctionOrchestrator.prototype._getBurkinaNews = function(args, ctx, callbac
     });
 };
 
+TassFunctionOrchestrator.prototype._getBurkinaKnowledge = function(args, ctx, callback) {
+    if (!knowledgeEnabled() || !knowledgeToolEnabled()) {
+        return callback(null, ctx.lang === 'en'
+            ? 'Burkina knowledge tool is disabled by configuration.'
+            : 'L\'outil de base de connaissance Burkina est desactive dans la configuration.');
+    }
+
+    var knowledge = MODULE('knowledge');
+    if (!knowledge || typeof knowledge.search !== 'function') {
+        return callback(null, ctx.lang === 'en'
+            ? 'Knowledge service is unavailable right now.'
+            : 'Le service de base de connaissance est indisponible pour le moment.');
+    }
+
+    knowledge.search({
+        query  : args.query || '',
+        domain : args.domain || null,
+        limit  : args.limit || 5,
+        country: 'BF'
+    }, function(err, items) {
+        if (err) return callback(null, 'Knowledge lookup error');
+        callback(null, knowledge.format(items, ctx.lang));
+    });
+};
+
 TassFunctionOrchestrator.prototype._webSearch = function(args, ctx, callback) {
     if (!args.query) return callback(null, 'No query provided');
 
@@ -151,7 +187,11 @@ TassFunctionOrchestrator.prototype._generateImage = function(args, ctx, callback
     if (!args.prompt) return callback(null, 'No image prompt provided');
 
     var ai = MODULE('deepinfra');
-    ai.generateImage(args.prompt, function(err, imageUrl) {
+    ai.generateImage(args.prompt, {
+        plan: ctx.plan || 'free',
+        phone: ctx.phone || null,
+        chatId: ctx.chatId || null
+    }, function(err, imageUrl) {
         if (err) return callback(null, 'Image generation failed: ' + err.message);
 
         // Store image URL in context for post-processing to send as media
@@ -380,7 +420,11 @@ TassFunctionOrchestrator.prototype._summarizeConversation = function(args, ctx, 
             ? 'Summarize this conversation briefly and clearly:'
             : 'Résume cette conversation brièvement et clairement :';
 
-        ai.extractText(convoText, task, null, function(err2, summary) {
+        ai.extractText(convoText, task, null, {
+            plan: ctx.plan || 'free',
+            phone: ctx.phone || null,
+            chatId: ctx.chatId || null
+        }, function(err2, summary) {
             callback(null, summary || 'Summary unavailable');
         });
     });
